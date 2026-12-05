@@ -169,7 +169,7 @@ async function splitNormalizedAudio(sourcePath: string, temporaryDirectory: stri
 }
 
 async function runFfmpeg(args: string[]): Promise<void> {
-  const ffmpegPath = process.env.FFMPEG_PATH?.trim() || "/usr/bin/ffmpeg";
+  const ffmpegPath = process.env.FFMPEG_PATH?.trim() || "ffmpeg";
   await new Promise<void>((resolve, reject) => {
     const child = spawn(ffmpegPath, [
       "-nostdin", "-hide_banner", "-loglevel", "error", "-y",

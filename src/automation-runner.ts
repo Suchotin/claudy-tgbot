@@ -2,6 +2,7 @@ import type { Context } from "grammy";
 
 import { deliverAutomationArtifacts } from "./artifact-delivery.js";
 import { buildOutputInstructions, outboxPath } from "./attachments.js";
+import { applyLinkReplacements, BOT_UPLOAD_LIMIT_BYTES, planLinkedFiles, sendLinkedFiles } from "./linked-files.js";
 import { ensureOutDir } from "./artifacts.js";
 import {
   AutomationLaunchError,
@@ -214,18 +215,33 @@ export class AutomationRunner {
     if (!claim) return;
     const { automation, execution } = claim;
     try {
+      const project = await this.options.projectStore.get(automation.projectId);
       if (!execution.telegramMessageId) {
         const event = this.options.store.eventContext(execution.id);
         const message = execution.status !== "success" && typeof event?.fallback === "string"
           ? `${event.fallback}\n\nАвтоматический разбор не завершился. Это исходные факты, сохранённые при срабатывании датчика.`
           : renderDeliveryMessage(claim);
-        const sent = await sendRichFinalMessage(this.options.api, automation.chatId, message, {
-          messageThreadId: automation.messageThreadId,
-        });
+        // Files the report links to follow it, like in ordinary dialogs.
+        const linked = project && execution.status === "success"
+          ? await planLinkedFiles(message, {
+              workspace: project.workspace,
+              allowedRoots: this.options.config.approvedDirectories,
+              maxBytes: this.options.config.telegramLocalMode ? this.options.config.maxFileSize : BOT_UPLOAD_LIMIT_BYTES,
+              outDir: outboxPath(project.workspace, execution.id),
+            }).catch(() => undefined)
+          : undefined;
+        const sent = await sendRichFinalMessage(
+          this.options.api,
+          automation.chatId,
+          linked ? applyLinkReplacements(message, linked.replacements) : message,
+          { messageThreadId: automation.messageThreadId },
+        );
         this.options.store.markDeliveryMainSent(execution.id, runnerId, sent.message_id);
+        if (linked && (linked.files.length > 0 || linked.skipped.length > 0)) {
+          await sendLinkedFiles(this.options.api, automation.chatId, linked, automation.messageThreadId);
+        }
       }
       if (execution.status === "success") {
-        const project = await this.options.projectStore.get(automation.projectId);
         if (project) {
           await deliverAutomationArtifacts(
             this.options.api,

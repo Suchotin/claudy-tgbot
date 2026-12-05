@@ -12,6 +12,7 @@ import {
 import type { ClaudyConfig } from "./config.js";
 import { parseContextKey, type TelegramContextKey } from "./context-key.js";
 import { dialogTitleSource } from "./dialog-title.js";
+import { applyLinkReplacements, BOT_UPLOAD_LIMIT_BYTES, planLinkedFiles, sendLinkedFiles } from "./linked-files.js";
 import { rewindCallback, rewindTargets } from "./rewind-ui.js";
 import { buildTurnFooter, cachedClaudeUsage, mergeKeyboards, type TurnFooter } from "./turn-footer.js";
 import { friendlyErrorText } from "./error-messages.js";
@@ -190,7 +191,18 @@ export class TaskRunner {
         || (managedBotAction ? "Бот готов к созданию. Нажми кнопку ниже." : "")
         || (command && !interrupted ? `Готово: \`${command}\` выполнена.` : "");
       const footer = answer ? await this.buildFooter(contextKey, session) : undefined;
-      const finalText = footer?.text ? `${answer}\n\n${footer.text}` : answer;
+      // Files the answer links to are sent right after it; folders are not.
+      const linked = await planLinkedFiles(answer, {
+        workspace: session.getCurrentWorkspace(),
+        allowedRoots: this.options.config.approvedDirectories,
+        maxBytes: this.options.config.telegramLocalMode ? this.options.config.maxFileSize : BOT_UPLOAD_LIMIT_BYTES,
+        outDir,
+      }).catch((error) => {
+        console.warn("Failed to resolve linked files:", error instanceof Error ? error.message : String(error));
+        return undefined;
+      });
+      const shownAnswer = linked ? applyLinkReplacements(answer, linked.replacements) : answer;
+      const finalText = footer?.text ? `${shownAnswer}\n\n${footer.text}` : shownAnswer;
       const messageIds = await finalAnswer.deliver(
         finalText,
         mergeKeyboards(managedBotAction?.keyboard, footer?.keyboard),
@@ -198,6 +210,9 @@ export class TaskRunner {
       const buttonMessageId = messageIds.at(-1);
       if (managedBotAction && buttonMessageId) {
         await this.options.managedBots?.markDelivered(managedBotAction.requestId, buttonMessageId);
+      }
+      if (linked && (linked.files.length > 0 || linked.skipped.length > 0)) {
+        await sendLinkedFiles(this.options.bot.api, chatId, linked, messageThreadId);
       }
       await liveMessage.deleteCompletedIfEmpty();
     } catch (error) {
