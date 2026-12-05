@@ -214,23 +214,23 @@ function takeTextTail(text: string, maxLength: number): string {
 function renderWorkStatusHeader(status: WorkStatus, elapsed: string): { html: string; plain: string } {
   switch (status) {
     case "accepted":
-      return { html: `${renderPremiumEmoji(PREMIUM_EMOJI.accepted, "👨‍💻")} <b>Коди принял задачу...</b> ${elapsed}`, plain: `Коди принял задачу... ${elapsed}` };
+      return { html: `${renderPremiumEmoji(PREMIUM_EMOJI.accepted, "👨‍💻")} <b>Клоди принял задачу...</b> ${elapsed}`, plain: `Клоди принял задачу... ${elapsed}` };
     case "working":
-      return { html: `${renderPremiumEmoji(PREMIUM_EMOJI.working, "🏃")} <b>Коди работает...</b> ${elapsed}`, plain: `Коди работает... ${elapsed}` };
+      return { html: `${renderPremiumEmoji(PREMIUM_EMOJI.working, "🏃")} <b>Клоди работает...</b> ${elapsed}`, plain: `Клоди работает... ${elapsed}` };
     case "waiting-answer":
-      return { html: "<b>Коди ждёт ответа...</b>", plain: "Коди ждёт ответа..." };
+      return { html: "<b>Клоди ждёт ответа...</b>", plain: "Клоди ждёт ответа..." };
     case "waiting-approval":
-      return { html: "<b>Коди ждёт разрешения...</b>", plain: "Коди ждёт разрешения..." };
+      return { html: "<b>Клоди ждёт разрешения...</b>", plain: "Клоди ждёт разрешения..." };
     case "completed": {
       const emoji = [PREMIUM_EMOJI.completedFirst, PREMIUM_EMOJI.completedSecond]
         .map((id) => renderPremiumEmoji(id, "🛌"))
         .join("");
-      return { html: `${emoji} <b>Коди завершил за</b> ${elapsed}`, plain: `Коди завершил за ${elapsed}` };
+      return { html: `${emoji} <b>Клоди завершил за</b> ${elapsed}`, plain: `Клоди завершил за ${elapsed}` };
     }
     case "stopped":
-      return { html: `<b>Коди остановлен</b> ${elapsed}`, plain: `Коди остановлен ${elapsed}` };
+      return { html: `<b>Клоди остановлен</b> ${elapsed}`, plain: `Клоди остановлен ${elapsed}` };
     case "failed":
-      return { html: `<b>Коди не завершил</b> ${elapsed}`, plain: `Коди не завершил ${elapsed}` };
+      return { html: `<b>Клоди не завершил</b> ${elapsed}`, plain: `Клоди не завершил ${elapsed}` };
   }
 }
 

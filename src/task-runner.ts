@@ -91,7 +91,7 @@ export class TaskRunner {
     if (recovering) {
       liveMessage.commentary(
         "restart-recovery",
-        "Коди перезапустился. Восстанавливаю задачу и продолжаю с места остановки.",
+        "Клоди перезапустился. Восстанавливаю задачу и продолжаю с места остановки.",
       );
     }
     const finalAnswer = new FinalAnswerStream({

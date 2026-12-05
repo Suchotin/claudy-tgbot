@@ -39,10 +39,14 @@ describe("bot-ui", () => {
       style: "primary",
     });
     expect(keyboard[1]?.[0]).toMatchObject({
+      text: "💻 В VS Code / терминал",
+      callback_data: "handoff:start",
+    });
+    expect(keyboard[2]?.[0]).toMatchObject({
       text: "Настройки",
       callback_data: "menu:settings",
     });
-    expect(keyboard[2]?.[0]).toMatchObject({ text: "Закрыть" });
+    expect(keyboard[3]?.[0]).toMatchObject({ text: "Закрыть" });
     expect(keyboard.flat().map((button) => button.text)).not.toContain("Автоматизации");
   });
 
@@ -61,7 +65,7 @@ describe("bot-ui", () => {
     const keyboard = view.keyboard.inline_keyboard;
 
     expect(view.text.plain).toBe(
-      "Мои проекты\n\nЗдесь собраны проекты, которые Коди создаёт и поддерживает",
+      "Мои проекты\n\nЗдесь собраны проекты, которые Клоди создаёт и поддерживает",
     );
 
     expect(keyboard[0]?.[0]).toMatchObject({
@@ -147,7 +151,7 @@ describe("bot-ui", () => {
   it("renders project automations as detailed single-column entries", () => {
     const project: ProjectRecord = {
       id: "cody",
-      name: "Коди",
+      name: "Клоди",
       description: "Telegram-интерфейс",
       workspace: "/workspace/cody",
       services: [],
@@ -181,7 +185,7 @@ describe("bot-ui", () => {
       "Europe/Moscow",
       new Date("2026-08-09T12:00:00.000Z"),
     );
-    expect(view.text.plain).toContain("Автоматизации · Коди");
+    expect(view.text.plain).toContain("Автоматизации · Клоди");
     expect(view.keyboard.inline_keyboard[0]?.[0]).toMatchObject({
       text: "＋ Новая автоматизация",
       callback_data: "automation:new:cody",
@@ -204,7 +208,7 @@ describe("bot-ui", () => {
   it("shows automation state in list buttons", () => {
     const project: ProjectRecord = {
       id: "cody",
-      name: "Коди",
+      name: "Клоди",
       description: "Telegram-интерфейс",
       workspace: "/workspace/cody",
       services: [],

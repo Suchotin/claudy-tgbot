@@ -66,7 +66,7 @@ describe("TaskController restart recovery", () => {
 
     expect(prompt).toHaveBeenCalledOnce();
     expect(prompt.mock.calls[0]?.[0]).toMatchObject({
-      text: expect.stringContaining("Коди перезапустился"),
+      text: expect.stringContaining("Клоди перезапустился"),
       imagePaths: job.userInput.imagePaths,
     });
     expect(api.editMessageText).toHaveBeenCalledWith(

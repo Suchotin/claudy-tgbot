@@ -36,7 +36,7 @@ export const MANAGED_BOT_DYNAMIC_TOOL: DynamicToolSpec = {
     properties: {
       project_id: {
         type: "string",
-        description: "ID существующего проекта из внутреннего реестра Коди.",
+        description: "ID существующего проекта из внутреннего реестра Клоди.",
       },
       suggested_name: {
         type: "string",
@@ -163,7 +163,7 @@ export class ManagedBotService {
       if (!Number.isSafeInteger(chatId) || messageThreadId !== undefined) {
         return toolResult(false, {
           success: false,
-          error: "Managed Bots можно создавать только в личном диалоге с Коди",
+          error: "Managed Bots можно создавать только в личном диалоге с Клоди",
         });
       }
 
@@ -171,7 +171,7 @@ export class ManagedBotService {
       if (!me.can_manage_bots) {
         return toolResult(false, {
           success: false,
-          error: "У Коди не включён Bot Management Mode в BotFather",
+          error: "У Клоди не включён Bot Management Mode в BotFather",
         });
       }
 

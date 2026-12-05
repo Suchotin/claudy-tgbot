@@ -99,7 +99,7 @@ export class TelegramHistoryToolRuntime {
     if (chatId !== this.options.ownerUserId || messageThreadId !== undefined) {
       return result(false, {
         success: false,
-        error: "Личная история Telegram доступна только владельцу в личном диалоге с Коди",
+        error: "Личная история Telegram доступна только владельцу в личном диалоге с Клоди",
       });
     }
 

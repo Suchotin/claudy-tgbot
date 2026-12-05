@@ -7,7 +7,7 @@ import {
 describe("dialog titles", () => {
   it("extracts the actual user message from injected context", () => {
     expect(dialogTitleSource([
-      "[Внутренние события Коди]",
+      "[Внутренние события Клоди]",
       "Диск почти заполнен",
       "",
       "[Сообщение пользователя]",
@@ -20,8 +20,8 @@ describe("dialog titles", () => {
   });
 
   it("accepts only a clean two or three word Spark response", () => {
-    expect(normalizeGeneratedTitle("Меню диалогов Коди\n")).toBe("Меню диалогов Коди");
-    expect(normalizeGeneratedTitle("Вот название: Меню диалогов Коди")).toBeNull();
+    expect(normalizeGeneratedTitle("Меню диалогов Клоди\n")).toBe("Меню диалогов Клоди");
+    expect(normalizeGeneratedTitle("Вот название: Меню диалогов Клоди")).toBeNull();
     expect(normalizeGeneratedTitle("Диалоги")).toBeNull();
   });
 });

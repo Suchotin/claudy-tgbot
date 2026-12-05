@@ -37,7 +37,7 @@ describe("AutomationToolRuntime", () => {
   it("creates an automation only for an existing project and captures its dialog", async () => {
     await projectStore.create({
       id: "cody",
-      name: "Коди",
+      name: "Клоди",
       description: "Telegram-интерфейс для Codex",
       workspace,
     });
@@ -76,7 +76,7 @@ describe("AutomationToolRuntime", () => {
   it("returns the available projects instead of creating an unbound automation", async () => {
     await projectStore.create({
       id: "cody",
-      name: "Коди",
+      name: "Клоди",
       description: "Telegram-интерфейс для Codex",
       workspace,
     });
@@ -100,7 +100,7 @@ describe("AutomationToolRuntime", () => {
     expect(response.success).toBe(false);
     expect(JSON.parse(response.text)).toMatchObject({
       success: false,
-      projects: [{ id: "cody", name: "Коди" }],
+      projects: [{ id: "cody", name: "Клоди" }],
     });
     expect(automationStore.list()).toHaveLength(0);
   });

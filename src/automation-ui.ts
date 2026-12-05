@@ -140,7 +140,7 @@ export function registerAutomationUi(options: AutomationUiOptions): void {
     await options.showTextScreen(
       ctx,
       [
-        "<b>Что Коди должен делать сам?</b>",
+        "<b>Что Клоди должен делать сам?</b>",
         "",
         `Автоматизация будет относиться к проекту «${escapeHTML(project.name)}». Опиши задачу и расписание своими словами.`,
       ].join("\n"),

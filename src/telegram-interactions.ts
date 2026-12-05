@@ -242,7 +242,7 @@ export class TelegramInteractionController {
     const grantRoot = readString(interaction.params, "grantRoot");
     const detail = reason || command || grantRoot || "Выполнить действие за пределами текущих разрешений";
     const html = [
-      "<b>Коди нужно разрешение</b>",
+      "<b>Клоди нужно разрешение</b>",
       "",
       `<blockquote>${escapeHTML(limit(detail, 900))}</blockquote>`,
     ].join("\n");
@@ -253,7 +253,7 @@ export class TelegramInteractionController {
       .row()
       .text({ text: "Отклонить", style: "danger" }, `cody_int:${interaction.id}:decline`);
     const message = await sendTextMessage(this.bot.api, interaction.chatId, html, {
-      fallbackText: `Коди нужно разрешение\n\n${detail}`,
+      fallbackText: `Клоди нужно разрешение\n\n${detail}`,
       replyMarkup: keyboard,
       messageThreadId: parseContextKey(interaction.contextKey).messageThreadId,
     });

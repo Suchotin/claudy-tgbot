@@ -15,7 +15,7 @@ describe("Claude auth UI", () => {
       text: "Проверить",
       callback_data: "settings:account",
     }));
-    expect(renderAccountView(signedOut, false).plain).toContain("владелец Коди");
+    expect(renderAccountView(signedOut, false).plain).toContain("владелец Клоди");
     expect(renderAccountView(signedOut, false).keyboard.inline_keyboard.flat()
       .map((button) => button.text)).not.toContain("Проверить");
   });

@@ -31,7 +31,7 @@ describe("AutomationRunner", () => {
     });
     await projectStore.create({
       id: "cody",
-      name: "Коди",
+      name: "Клоди",
       description: "Telegram-интерфейс",
       workspace,
     });

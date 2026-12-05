@@ -100,12 +100,12 @@ describe("ProjectStore", () => {
       name: "Погода",
       description: "Короткий прогноз в Telegram",
       workspace,
-      avatarBrief: "Коди ловит облако маленьким сачком.",
+      avatarBrief: "Клоди ловит облако маленьким сачком.",
     });
 
     await store.updateAvatar("weather-bot", {
       status: "ready",
-      scene: "Коди ловит облако маленьким сачком.",
+      scene: "Клоди ловит облако маленьким сачком.",
       prompt: "Square black ink avatar.",
       error: null,
       telegramFileId: "telegram-file-id",
@@ -115,7 +115,7 @@ describe("ProjectStore", () => {
       id: "weather-bot",
       avatar: {
         status: "ready",
-        brief: "Коди ловит облако маленьким сачком.",
+        brief: "Клоди ловит облако маленьким сачком.",
         telegramFileId: "telegram-file-id",
         version: 1,
       },

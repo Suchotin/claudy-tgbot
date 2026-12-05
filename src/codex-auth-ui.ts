@@ -160,7 +160,7 @@ export class CodexAuthUi {
 
   private async requireOwnerPrivate(ctx: Context): Promise<boolean> {
     if (ctx.from?.id !== this.options.config.telegramOwnerUserId) {
-      await ctx.answerCallbackQuery({ text: "Аккаунтом управляет владелец Коди" }).catch(() => {});
+      await ctx.answerCallbackQuery({ text: "Аккаунтом управляет владелец Клоди" }).catch(() => {});
       return false;
     }
     if (ctx.chat?.type !== "private") {
@@ -239,7 +239,7 @@ export function renderAccountView(state: CodexAuthState, isOwner: boolean): Acco
   if (!state.ready) {
     const description = isOwner
       ? "Claude Code на сервере не авторизован. Выполни на сервере команду claude auth login (или задай ANTHROPIC_API_KEY), затем нажми «Проверить»"
-      : "Claude ещё не подключён. Это может сделать владелец Коди";
+      : "Claude ещё не подключён. Это может сделать владелец Клоди";
     const keyboard = new InlineKeyboard();
     if (isOwner) {
       keyboard.text({ text: "Проверить", style: "primary" }, "settings:account").row();
@@ -281,7 +281,7 @@ export function renderDeviceLoginView(verificationUrl: string, userCode: string)
 }
 
 function renderLogoutConfirmation(): AccountView {
-  const text = "Коди не сможет выполнять задачи и автоматизации до следующего входа";
+  const text = "Клоди не сможет выполнять задачи и автоматизации до следующего входа";
   return {
     html: `<b>Выйти из Claude?</b>\n\n${text}`,
     plain: `Выйти из Claude?\n\n${text}`,

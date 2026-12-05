@@ -309,6 +309,29 @@ export class SessionRegistry {
     return isWithinAnyDirectory(session.cwd, this.config.approvedDirectories);
   }
 
+  /** The dialog this Telegram context is in, if it already has a saved transcript. */
+  async currentDialog(contextKey: TelegramContextKey): Promise<{
+    threadId: string;
+    workspace: string;
+    title: string;
+    model?: string;
+  } | null> {
+    const session = await this.getOrCreate(contextKey, { deferThreadStart: true });
+    const info = session.getInfo();
+    if (!info.threadId) return null;
+    const stored = await this.claude.getSessionInfo(info.threadId).catch(() => undefined);
+    if (!stored) return null;
+    const dialog = this.metadata.get(contextKey)?.dialogs
+      ?.find((candidate) => candidate.threadId === info.threadId);
+    const model = this.getPreferences(contextKey).model;
+    return {
+      threadId: info.threadId,
+      workspace: stored.cwd || info.workspace,
+      title: dialog?.title || externalSessionTitle(stored),
+      ...(model ? { model } : {}),
+    };
+  }
+
   async startNewDialog(contextKey: TelegramContextKey): Promise<void> {
     const session = await this.getOrCreate(contextKey, { deferThreadStart: true });
     await session.newThread(this.config.workspace);

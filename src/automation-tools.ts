@@ -6,12 +6,12 @@ import { parseContextKey, type TelegramContextKey } from "./context-key.js";
 import type { ProjectStore } from "./project-store.js";
 
 export const AUTOMATION_DEVELOPER_INSTRUCTIONS = [
-  "Внутренние автоматизации Коди:",
+  "Внутренние автоматизации Клоди:",
   "- Автоматизация — повторяющаяся или отложенная работа по существующему постоянному проекту, а не простое бытовое напоминание.",
   "- Создавай её через automation(action=create) только при явном временном намерении пользователя: позже, завтра, регулярно, каждый день и похожем.",
   "- Каждая автоматизация обязана принадлежать проекту. Если постоянного проекта ещё нет, сначала создай его через project(action=create), но не создавай проекты для одноразовых бытовых напоминаний.",
   "- name — 2–4 слова; description подробно и понятно объясняет работу и когда пользователь получит сообщение; instruction полностью самостоятельна и не полагается на историю текущего диалога.",
-  "- Передавай только технические поля расписания: понятное русское описание Коди построит из них сам.",
+  "- Передавай только технические поля расписания: понятное русское описание Клоди построит из них сам.",
   "- Результат всегда возвращается в Telegram-диалог, где автоматизация была создана; не спрашивай место доставки.",
   "- Чтобы изменить, остановить или удалить существующую автоматизацию, сначала вызови list и используй точный id.",
 ].join("\n");
@@ -20,7 +20,7 @@ export const AUTOMATION_DYNAMIC_TOOL: DynamicToolSpec = {
   type: "function",
   name: "automation",
   description: [
-    "Создаёт и обслуживает отложенную или регулярную агентскую работу Коди по конкретному проекту.",
+    "Создаёт и обслуживает отложенную или регулярную агентскую работу Клоди по конкретному проекту.",
     "Результат всегда возвращается в исходный Telegram-диалог.",
     "Действия: create, list, update, pause, resume, run, remove.",
   ].join(" "),
@@ -35,7 +35,7 @@ export const AUTOMATION_DYNAMIC_TOOL: DynamicToolSpec = {
       instruction: { type: "string" },
       schedule_type: { type: "string", enum: ["once", "interval", "cron"] },
       run_at: { type: "string", description: "ISO 8601 с часовым поясом для once." },
-      every_minutes: { type: "integer", minimum: 1, description: "Интервал в минутах; минимальная частота задаётся конфигурацией Коди." },
+      every_minutes: { type: "integer", minimum: 1, description: "Интервал в минутах; минимальная частота задаётся конфигурацией Клоди." },
       cron_expression: { type: "string", description: "Стандартное cron-выражение из пяти полей." },
       timezone: { type: "string", description: "IANA timezone, например Europe/Moscow." },
       repeat_limit: { type: "integer", minimum: 0, description: "0 означает без ограничения." },

@@ -39,20 +39,20 @@ describe("ProjectToolRuntime", () => {
       arguments: {
         action: "create",
         id: "cody-app",
-        name: "Коди",
+        name: "Клоди",
         description: "Удобный Telegram-интерфейс для Codex",
         workspace,
-        avatar_brief: "Коди управляет сообщениями и сервером из Telegram.",
+        avatar_brief: "Клоди управляет сообщениями и сервером из Telegram.",
       },
     });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(result.text)).toMatchObject({ success: true, created: true });
     expect(await store.get("cody-app")).toMatchObject({
-      name: "Коди",
+      name: "Клоди",
       avatar: {
         status: "pending",
-        brief: "Коди управляет сообщениями и сервером из Telegram.",
+        brief: "Клоди управляет сообщениями и сервером из Telegram.",
       },
     });
     expect(schedule).toHaveBeenCalledWith("cody-app");
@@ -61,7 +61,7 @@ describe("ProjectToolRuntime", () => {
   it("stops memory retries after three failed batches in one turn", async () => {
     await store.create({
       id: "cody-app",
-      name: "Коди",
+      name: "Клоди",
       description: "Удобный Telegram-интерфейс для Codex",
       workspace,
     });

@@ -286,8 +286,8 @@ describe("CodexSessionService with Claude Agent SDK", () => {
       },
     );
     const session = await createSession(fake, {
-      pendingInitialContext: "Проект: Коди",
-      developerInstructions: "Будь Коди",
+      pendingInitialContext: "Проект: Клоди",
+      developerInstructions: "Будь Клоди",
       dynamicTools: [{
         type: "function",
         name: "project_memory",
@@ -300,8 +300,8 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     await session.prompt("Что в памяти?", callbacks());
     await session.prompt("Ещё раз", callbacks());
 
-    expect(fake.calls[0]!.options.systemPrompt).toMatchObject({ append: "Будь Коди" });
-    expect(textOf(fake.calls[0]!.inputs[0])).toContain("<cody-project-context>\nПроект: Коди");
+    expect(fake.calls[0]!.options.systemPrompt).toMatchObject({ append: "Будь Клоди" });
+    expect(textOf(fake.calls[0]!.inputs[0])).toContain("<cody-project-context>\nПроект: Клоди");
     expect(textOf(fake.calls[1]!.inputs[0])).not.toContain("cody-project-context");
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({
       tool: "project_memory",

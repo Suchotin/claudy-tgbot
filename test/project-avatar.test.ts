@@ -30,11 +30,11 @@ describe("project avatars", () => {
 
   it("keeps the Cody canon outside the creative scene", () => {
     const prompt = buildAvatarPrompt({
-      scene: "Коди ловит облако маленьким сачком.",
+      scene: "Клоди ловит облако маленьким сачком.",
       objects: ["облако", "сачок"],
     });
 
-    expect(prompt).toContain("Коди ловит облако");
+    expect(prompt).toContain("Клоди ловит облако");
     expect(prompt).toContain("rectangular black-outline glasses");
     expect(prompt).toContain("No words, letters, numbers");
     expect(prompt).toContain("No color, gray fills, shading");

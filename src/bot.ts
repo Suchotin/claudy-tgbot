@@ -22,6 +22,7 @@ import type { ManagedBotService } from "./managed-bots.js";
 import type { ProjectWorkLock } from "./project-work-lock.js";
 import { ProjectStore, type ProjectRecord } from "./project-store.js";
 import { PublicAccessCooldown, describeStranger } from "./public-access.js";
+import { registerHandoffUi } from "./handoff-ui.js";
 import { SessionRegistry } from "./session-registry.js";
 import { TaskController } from "./task-controller.js";
 import { registerTelegramInputRoutes } from "./telegram-input-router.js";
@@ -253,6 +254,7 @@ export function createBot(
   });
 
   registerCodexSettingsUi({ bot, registry, automationScheduler, showTextScreen });
+  registerHandoffUi({ bot, registry, projectStore, isBusy: (contextKey) => tasks.isBusy(contextKey) });
 
   bot.callbackQuery(`${MENU_CALLBACK_PREFIX}home`, async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -355,12 +357,12 @@ export function createBot(
     const html = [
       "<b>Что хочешь сделать?</b>",
       "",
-      "Расскажи идею своими словами. Когда проект появится по-настоящему, Коди добавит его в «Мои проекты».",
+      "Расскажи идею своими словами. Когда проект появится по-настоящему, Клоди добавит его в «Мои проекты».",
     ].join("\n");
     await showTextScreen(
       ctx,
       html,
-      "Что хочешь сделать?\n\nРасскажи идею своими словами. Когда проект появится по-настоящему, Коди добавит его в «Мои проекты».",
+      "Что хочешь сделать?\n\nРасскажи идею своими словами. Когда проект появится по-настоящему, Клоди добавит его в «Мои проекты».",
       new InlineKeyboard()
         .text("К проектам", `${MENU_CALLBACK_PREFIX}projects:0`)
         .row()
@@ -509,7 +511,7 @@ export function createBot(
         ? `@${completion.botUsername}`
         : `Telegram-бот ${completion.botId}`;
       const prompt = [
-        "[Системное событие Коди]",
+        "[Системное событие Клоди]",
         `Пользователь подтвердил создание ${botLabel} для проекта «${completion.projectName}» (${completion.projectId}).`,
         `Токен безопасно сохранён приложением в ${completion.secretFilePath}.`,
         "Не выводи и не пересказывай токен. Подключи этот файл как источник секретов проекта, заверши развёртывание, проверь работу бота и сообщи пользователю результат.",
@@ -555,5 +557,6 @@ export async function registerCommands(bot: Bot<Context>): Promise<void> {
   await bot.api.deleteMyCommands({ scope: { type: "all_chat_administrators" } });
   await bot.api.setMyCommands([
     { command: "menu", description: "Открыть меню" },
+    { command: "vscode", description: "Продолжить диалог в VS Code / терминале" },
   ]);
 }

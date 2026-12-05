@@ -519,7 +519,7 @@ export class AutomationStore {
         throw new Error("Запуск уже завершён");
       }
       if (options.runnerId && execution.runnerId !== options.runnerId) {
-        throw new Error("Запуск принадлежит другому процессу Коди");
+        throw new Error("Запуск принадлежит другому процессу Клоди");
       }
       const finishedAt = now.toISOString();
       const result = outcome.result?.slice(0, 100_000) || null;
@@ -592,7 +592,7 @@ export class AutomationStore {
   recoverInterrupted(now = new Date(), runnerId = "standalone"): AutomationRecovery {
     return this.db.transaction(() => {
       const finishedAt = now.toISOString();
-      const error = "Коди перезапустился до подтверждённого завершения запуска";
+      const error = "Клоди перезапустился до подтверждённого завершения запуска";
       const claimed = this.db.prepare(`
         SELECT * FROM automation_executions WHERE status = 'claimed'
       `).all() as ExecutionRow[];
@@ -657,7 +657,7 @@ export class AutomationStore {
         UPDATE automation_artifact_deliveries SET
           status = 'failed', last_error = ?, updated_at = ?
         WHERE status = 'delivering'
-      `).run("Коди перезапустился во время отправки файла", finishedAt).changes;
+      `).run("Клоди перезапустился во время отправки файла", finishedAt).changes;
       return {
         requeued,
         unknown: running.length,
@@ -728,7 +728,7 @@ export class AutomationStore {
       UPDATE automation_executions SET telegram_message_id = ?
       WHERE id = ? AND delivery_status = 'delivering' AND delivery_runner_id = ?
     `).run(messageId, executionId, runnerId);
-    if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Коди");
+    if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Клоди");
   }
 
   syncArtifactDeliveries(
@@ -817,7 +817,7 @@ export class AutomationStore {
       UPDATE automation_executions SET artifact_summary_message_id = ?
       WHERE id = ? AND delivery_status = 'delivering' AND delivery_runner_id = ?
     `).run(messageId, executionId, runnerId);
-    if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Коди");
+    if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Клоди");
   }
 
   finishDelivery(executionId: string, runnerId: string, error?: string, now = new Date()): AutomationExecution {
@@ -843,7 +843,7 @@ export class AutomationStore {
         executionId,
         runnerId,
       );
-      if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Коди");
+      if (updated.changes !== 1) throw new Error("Доставка принадлежит другому процессу Клоди");
       if (terminalFailure) {
         this.db.prepare(`
           UPDATE automations SET state = 'paused', paused_reason = ?, updated_at = ?

@@ -33,6 +33,8 @@ export function buildMainMenuKeyboard(): InlineKeyboard {
     .text({ text: "Мои проекты", style: "success" }, "menu:projects:0")
     .text({ text: "Диалоги", style: "primary" }, "menu:dialogs:0")
     .row()
+    .text("💻 В VS Code / терминал", "handoff:start")
+    .row()
     .text("Настройки", "menu:settings")
     .row()
     .text("Закрыть", "menu:close");
@@ -52,7 +54,7 @@ export function renderAutomations(
     (page + 1) * AUTOMATIONS_PER_PAGE,
   );
   const title = `Автоматизации · ${project.name}`;
-  const description = "Задачи, к которым Коди возвращается сам";
+  const description = "Задачи, к которым Клоди возвращается сам";
   const text = {
     html: `<b>${escapeHTML(title)}</b>\n\n<i>${escapeHTML(description)}</i>`,
     plain: `${title}\n\n${description}`,
@@ -88,7 +90,7 @@ export function renderProjects(projects: ProjectRecord[], requestedPage: number,
   const pageCount = Math.max(1, Math.ceil(projects.length / PROJECTS_PER_PAGE));
   const page = Math.min(Math.max(0, requestedPage), pageCount - 1);
   const pageProjects = projects.slice(page * PROJECTS_PER_PAGE, (page + 1) * PROJECTS_PER_PAGE);
-  const description = "Здесь собраны проекты, которые Коди создаёт и поддерживает";
+  const description = "Здесь собраны проекты, которые Клоди создаёт и поддерживает";
   const warning = unreadableCount > 0
     ? `\n\nНе удалось прочитать проектов: ${unreadableCount}. Подробности в логах`
     : "";
@@ -133,7 +135,7 @@ export function renderDialogs(dialogs: DialogSummary[], requestedPage: number): 
     ? dialogs.some((dialog) => dialog.external)
       ? "Продолжи прошлый или начни новый. 💻 — сессии из Claude Code (VS Code, терминал)."
       : "Продолжи прошлый или начни новый."
-    : "Здесь появятся разговоры с Коди.";
+    : "Здесь появятся разговоры с Клоди.";
   const text = {
     html: `<b>Диалоги</b>\n\n<i>${description}</i>`,
     plain: `Диалоги\n\n${description}`,

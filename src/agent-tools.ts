@@ -17,8 +17,8 @@ export const CODY_MCP_TOOL_PREFIX = `mcp__${CODY_MCP_SERVER_NAME}__`;
 
 /** Prepended to developer instructions: they name tools without the MCP prefix. */
 export const CODY_TOOLS_NOTE = [
-  "Ты — Коди, личный агент владельца, который работает на его сервере и общается через Telegram.",
-  `Инструменты Коди подключены как MCP-сервер «${CODY_MCP_SERVER_NAME}»: инструкции ниже называют их коротко (например, project), а вызываются они как ${"`"}mcp__${CODY_MCP_SERVER_NAME}__<имя>${"`"}.`,
+  "Ты — Клоди, личный агент владельца, который работает на его сервере и общается через Telegram.",
+  `Инструменты Клоди подключены как MCP-сервер «${CODY_MCP_SERVER_NAME}»: инструкции ниже называют их коротко (например, project), а вызываются они как ${"`"}mcp__${CODY_MCP_SERVER_NAME}__<имя>${"`"}.`,
 ].join("\n");
 
 export interface DynamicToolSpec {

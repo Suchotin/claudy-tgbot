@@ -14,7 +14,7 @@ describe("work status formatting", () => {
     });
 
     expect(status.text).toContain(
-      '<tg-emoji emoji-id="5339351141631155056">👨‍💻</tg-emoji> <b>Коди принял задачу...</b>',
+      '<tg-emoji emoji-id="5339351141631155056">👨‍💻</tg-emoji> <b>Клоди принял задачу...</b>',
     );
     expect(status.text).not.toContain("🌐");
   });
@@ -32,7 +32,7 @@ describe("work status formatting", () => {
 
     expect(status.parseMode).toBe("HTML");
     expect(status.text).toContain(
-      '<tg-emoji emoji-id="5339319045340553200">🏃</tg-emoji> <b>Коди работает...</b>',
+      '<tg-emoji emoji-id="5339319045340553200">🏃</tg-emoji> <b>Клоди работает...</b>',
     );
     expect(status.text).toContain("<blockquote>");
     expect(status.text).not.toContain("<blockquote expandable>");
@@ -45,7 +45,7 @@ describe("work status formatting", () => {
     );
     expect(status.text).not.toContain("🌐");
     expect(status.text).not.toContain("Шагов:");
-    expect(status.text).toContain("<b>Коди работает...</b> 1м 1с");
+    expect(status.text).toContain("<b>Клоди работает...</b> 1м 1с");
     expect(status.text).not.toContain("План");
     expect(status.text).not.toContain("Ход работы");
     expect(status.text).not.toContain("Инструменты:");
@@ -60,7 +60,7 @@ describe("work status formatting", () => {
     });
 
     expect(status.sourceText.startsWith(
-      "Коди работает... 2м 41с\nСубагент работает...",
+      "Клоди работает... 2м 41с\nСубагент работает...",
     )).toBe(true);
   });
 
@@ -69,15 +69,15 @@ describe("work status formatting", () => {
       status: "waiting-answer",
       entries: [],
       elapsedSeconds: 5,
-    }).sourceText).toBe("Коди ждёт ответа...");
+    }).sourceText).toBe("Клоди ждёт ответа...");
     expect(renderWorkingStatus({
       status: "waiting-approval",
       entries: [],
       elapsedSeconds: 5,
-    }).sourceText).toBe("Коди ждёт разрешения...");
+    }).sourceText).toBe("Клоди ждёт разрешения...");
   });
 
-  it("renders both selected sleep emojis when Коди completes", () => {
+  it("renders both selected sleep emojis when Клоди completes", () => {
     const status = renderWorkingStatus({
       status: "completed",
       entries: [{ id: "commentary-1", kind: "commentary", text: "Работа закончена" }],
@@ -86,7 +86,7 @@ describe("work status formatting", () => {
 
     expect(status.text).toContain(
       '<tg-emoji emoji-id="5341350878404173403">🛌</tg-emoji>' +
-      '<tg-emoji emoji-id="5339398905962456755">🛌</tg-emoji> <b>Коди завершил за</b> 1ч',
+      '<tg-emoji emoji-id="5339398905962456755">🛌</tg-emoji> <b>Клоди завершил за</b> 1ч',
     );
     expect(status.text).not.toContain("🌐");
     expect(status.text).not.toContain("Шагов:");
@@ -100,7 +100,7 @@ describe("work status formatting", () => {
       elapsedSeconds: 5,
     });
 
-    expect(status.text).toContain("<b>Коди остановлен</b>");
+    expect(status.text).toContain("<b>Клоди остановлен</b>");
     expect(status.text).not.toContain("Готово");
     expect(status.text).not.toContain("✅");
     expect(status.text).not.toContain("🌐");
@@ -150,7 +150,7 @@ describe("work status formatting", () => {
       elapsedSeconds: 549,
     });
 
-    expect(status.sourceText).toContain("Коди работает... 9м 9с");
+    expect(status.sourceText).toContain("Клоди работает... 9м 9с");
     expect(status.sourceText).not.toContain("🏃");
     expect(status.sourceText).toContain("…\n\n");
     expect(status.sourceText).toContain("СВЕЖИЙ ХВОСТ");
