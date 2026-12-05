@@ -1,23 +1,15 @@
-import {
-  buildPublicAccessKeyboard,
-  PUBLIC_ACCESS_CAPTION,
-  PUBLIC_ACCESS_FALLBACK,
-  PublicAccessCooldown,
-} from "../src/public-access.js";
+import { describeStranger, PublicAccessCooldown } from "../src/public-access.js";
 
-describe("public access screen", () => {
-  it("points visitors to the public Cody product", () => {
-    expect(PUBLIC_ACCESS_CAPTION.split("\n")[0]).toBe("<b>Это версия Коди для @tematumanov</b>");
-    expect(PUBLIC_ACCESS_CAPTION).not.toContain("Подробнее");
-    expect(PUBLIC_ACCESS_FALLBACK).toContain("Публичная версия — на cody.build");
-    expect(buildPublicAccessKeyboard().inline_keyboard[0]?.[0]).toMatchObject({
-      text: "Открыть cody.build",
-      url: "https://cody.build",
-      style: "primary",
-    });
+describe("access whitelist helpers", () => {
+  it("describes an outsider for the log", () => {
+    expect(describeStranger(
+      { id: 42, username: "stranger", first_name: "Иван" },
+      { id: -100, type: "group" },
+    )).toBe("id=42 @stranger (Иван) in group chat -100");
+    expect(describeStranger(undefined, undefined)).toBe("unknown sender");
   });
 
-  it("shows the screen at most once a minute per visitor", () => {
+  it("logs the same visitor at most once a minute", () => {
     const cooldown = new PublicAccessCooldown(60_000);
     expect(cooldown.shouldSend(101, 1_000)).toBe(true);
     expect(cooldown.shouldSend(101, 60_999)).toBe(false);

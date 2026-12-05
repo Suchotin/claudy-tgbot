@@ -1,22 +1,6 @@
-import { InlineKeyboard } from "grammy";
+/** Access control helpers: only TELEGRAM_ALLOWED_USER_IDS may use the bot. */
 
-export const PUBLIC_ACCESS_CAPTION = [
-  "<b>Это версия Коди для @tematumanov</b>",
-  "",
-  "Публичная версия — на cody.build",
-].join("\n");
-
-export const PUBLIC_ACCESS_FALLBACK = [
-  "Это версия Коди для @tematumanov",
-  "",
-  "Публичная версия — на cody.build",
-].join("\n");
-
-export function buildPublicAccessKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
-    .url({ text: "Открыть cody.build", style: "primary" }, "https://cody.build");
-}
-
+/** Throttles how often an attempt by the same outsider is logged. */
 export class PublicAccessCooldown {
   private readonly sentAt = new Map<number, number>();
 
@@ -35,4 +19,14 @@ export class PublicAccessCooldown {
       if (now - sentAt >= this.cooldownMs) this.sentAt.delete(userId);
     }
   }
+}
+
+export function describeStranger(
+  from: { id: number; username?: string; first_name?: string } | undefined,
+  chat: { id: number; type: string } | undefined,
+): string {
+  const who = from
+    ? `id=${from.id}${from.username ? ` @${from.username}` : ""}${from.first_name ? ` (${from.first_name})` : ""}`
+    : "unknown sender";
+  return chat ? `${who} in ${chat.type} chat ${chat.id}` : who;
 }
