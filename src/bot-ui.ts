@@ -130,7 +130,9 @@ export function renderDialogs(dialogs: DialogSummary[], requestedPage: number): 
   const page = Math.min(Math.max(0, requestedPage), pageCount - 1);
   const pageDialogs = dialogs.slice(page * DIALOGS_PER_PAGE, (page + 1) * DIALOGS_PER_PAGE);
   const description = dialogs.length > 0
-    ? "Продолжи прошлый или начни новый."
+    ? dialogs.some((dialog) => dialog.external)
+      ? "Продолжи прошлый или начни новый. 💻 — сессии из Claude Code (VS Code, терминал)."
+      : "Продолжи прошлый или начни новый."
     : "Здесь появятся разговоры с Коди.";
   const text = {
     html: `<b>Диалоги</b>\n\n<i>${description}</i>`,
@@ -167,7 +169,7 @@ function dialogButtonText(dialog: DialogSummary): string {
   const hours = String(date.getHours()).padStart(2, "0");
   const minutes = String(date.getMinutes()).padStart(2, "0");
   const title = dialog.title.length > 22 ? `${dialog.title.slice(0, 21)}…` : dialog.title;
-  return `${day}.${month} ${hours}:${minutes} — ${title}`;
+  return `${dialog.external ? "💻 " : ""}${day}.${month} ${hours}:${minutes} — ${title}`;
 }
 
 function projectButtonText(project: ProjectRecord): string {

@@ -12,6 +12,7 @@ import path from "node:path";
 
 import {
   getSessionInfo,
+  listSessions,
   renameSession,
   type SDKSessionInfo,
 } from "@anthropic-ai/claude-agent-sdk";
@@ -31,6 +32,7 @@ import {
 } from "./codex-preferences.js";
 import type { TelegramContextKey } from "./context-key.js";
 import { generateDialogTitle, provisionalDialogTitle } from "./dialog-title.js";
+import { isWithinAnyDirectory } from "./security.js";
 
 interface DialogMetadata {
   threadId: string;
@@ -43,7 +45,14 @@ interface DialogMetadata {
 
 export interface DialogSummary extends DialogMetadata {
   current: boolean;
+  /** Started outside the bot (Claude Code in VS Code or the terminal). */
+  external?: boolean;
 }
+
+/** Automation runs are titled like this; they are not offered as dialogs. */
+export const AUTOMATION_SESSION_TITLE_PREFIX = "Автоматизация:";
+const EXTERNAL_SESSION_LIMIT = 8;
+const EXTERNAL_SESSION_SCAN = 60;
 
 export interface ContextMetadata {
   contextKey: TelegramContextKey;
@@ -60,6 +69,8 @@ export interface ClaudeSessionStore {
   listModels(): Promise<CodexModelOption[]>;
   getSessionInfo(sessionId: string): Promise<SDKSessionInfo | undefined>;
   renameSession(sessionId: string, title: string): Promise<void>;
+  /** Recent Claude Code sessions across all project folders on this machine. */
+  listRecentSessions(limit: number): Promise<SDKSessionInfo[]>;
 }
 
 const MODEL_CACHE_TTL_MS = 10 * 60_000;
@@ -70,6 +81,7 @@ export const defaultClaudeSessionStore: ClaudeSessionStore = {
   )),
   getSessionInfo: (sessionId) => getSessionInfo(sessionId),
   renameSession: (sessionId, title) => renameSession(sessionId, title),
+  listRecentSessions: (limit) => listSessions({ limit, includeProgrammatic: false }),
 };
 
 export interface SessionRegistryExtensions {
@@ -230,7 +242,7 @@ export class SessionRegistry {
 
   async listDialogs(contextKey: TelegramContextKey): Promise<DialogSummary[]> {
     const metadata = this.metadata.get(contextKey);
-    if (!metadata) return [];
+    if (!metadata) return this.listExternalDialogs();
 
     const hydrated = await Promise.all(metadata.dialogs?.map(async (dialog) => {
       try {
@@ -257,9 +269,44 @@ export class SessionRegistry {
     const dialogs = hydrated.filter((dialog): dialog is DialogMetadata => dialog !== null);
     metadata.dialogs = dialogs;
     this.persistMetadata();
-    return dialogs
-      .map((dialog) => ({ ...dialog, current: dialog.threadId === metadata.threadId }))
+    const own: DialogSummary[] = dialogs
+      .map((dialog) => ({ ...dialog, current: dialog.threadId === metadata.threadId }));
+    return [...own, ...await this.listExternalDialogs()]
       .sort((left, right) => right.updatedAt - left.updatedAt);
+  }
+
+  /**
+   * Sessions started in Claude Code itself (VS Code, terminal) inside the
+   * approved directories, so a conversation can move from the editor to Telegram.
+   */
+  private async listExternalDialogs(): Promise<DialogSummary[]> {
+    let sessions: SDKSessionInfo[];
+    try {
+      sessions = await this.claude.listRecentSessions(EXTERNAL_SESSION_SCAN);
+    } catch (error) {
+      console.warn("Failed to list Claude Code sessions:", error instanceof Error ? error.message : String(error));
+      return [];
+    }
+    return sessions
+      .filter((session) => this.isOfferableExternalSession(session))
+      .slice(0, EXTERNAL_SESSION_LIMIT)
+      .map((session) => ({
+        threadId: session.sessionId,
+        workspace: session.cwd!,
+        title: externalSessionTitle(session),
+        titleGenerated: true,
+        createdAt: session.createdAt ?? session.lastModified,
+        updatedAt: session.lastModified,
+        current: false,
+        external: true,
+      }));
+  }
+
+  private isOfferableExternalSession(session: SDKSessionInfo): boolean {
+    if (session.archived || !session.cwd) return false;
+    if (session.customTitle?.startsWith(AUTOMATION_SESSION_TITLE_PREFIX)) return false;
+    if (this.findContextByThreadId(session.sessionId)) return false;
+    return isWithinAnyDirectory(session.cwd, this.config.approvedDirectories);
   }
 
   async startNewDialog(contextKey: TelegramContextKey): Promise<void> {
@@ -270,11 +317,44 @@ export class SessionRegistry {
 
   async switchDialog(contextKey: TelegramContextKey, threadId: string): Promise<void> {
     const metadata = this.metadata.get(contextKey);
-    const dialog = metadata?.dialogs?.find((candidate) => candidate.threadId === threadId);
+    const dialog = metadata?.dialogs?.find((candidate) => candidate.threadId === threadId)
+      ?? await this.adoptExternalDialog(contextKey, threadId);
     if (!dialog) throw new Error("Диалог не найден");
     const session = await this.getOrCreate(contextKey, { deferThreadStart: true });
     await session.resumeThread(threadId, dialog.workspace);
     this.updateMetadata(contextKey, session);
+  }
+
+  /** Records a VS Code / terminal session as a dialog of this Telegram context. */
+  private async adoptExternalDialog(
+    contextKey: TelegramContextKey,
+    threadId: string,
+  ): Promise<DialogMetadata | undefined> {
+    if (this.findContextByThreadId(threadId)) return undefined;
+    const info = await this.claude.getSessionInfo(threadId);
+    if (!info || !this.isOfferableExternalSession(info)) return undefined;
+    const dialog: DialogMetadata = {
+      threadId,
+      workspace: info.cwd!,
+      title: externalSessionTitle(info),
+      titleGenerated: true,
+      createdAt: info.createdAt ?? info.lastModified,
+      updatedAt: info.lastModified,
+    };
+    const metadata = this.metadata.get(contextKey);
+    if (metadata) {
+      metadata.dialogs = [...(metadata.dialogs ?? []), dialog];
+    } else {
+      this.metadata.set(contextKey, {
+        contextKey,
+        threadId: null,
+        workspace: this.config.workspace,
+        updatedAt: Date.now(),
+        dialogs: [dialog],
+        preferences: defaultCodexPreferences(this.config),
+      });
+    }
+    return dialog;
   }
 
   async ensureDialogTitle(
@@ -400,6 +480,11 @@ function writeJsonAtomically(target: string, contents: string): void {
     }
     throw error;
   }
+}
+
+function externalSessionTitle(session: SDKSessionInfo): string {
+  const raw = session.customTitle?.trim() || session.summary?.trim() || session.firstPrompt?.trim();
+  return raw ? raw.slice(0, 60) : "Сессия Claude Code";
 }
 
 function isCodexModelOption(value: CodexModelOption): boolean {
