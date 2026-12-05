@@ -1,5 +1,6 @@
-import type { AppServerNotification } from "./codex-app-server.js";
-import type { CodexAppServerTransport } from "./codex-session.js";
+// Claude Code authentication state. The login is shared with the `claude` CLI
+// and the VS Code extension on this machine, so the bot only reads it.
+import { readClaudeAuthStatus, type ClaudeAuthStatus } from "./claude-runtime.js";
 
 export interface CodexAccount {
   type: string;
@@ -26,43 +27,34 @@ export interface CodexLoginCompletion {
   error: string | null;
 }
 
-interface AccountReadResponse {
-  account: CodexAccount | null;
-  requiresOpenaiAuth: boolean;
-}
-
-interface DeviceLoginResponse {
-  type: "chatgptDeviceCode";
-  loginId: string;
-  verificationUrl: string;
-  userCode: string;
-}
-
 type AuthListener = (state: CodexAuthState) => void;
 type LoginListener = (completion: CodexLoginCompletion) => void;
+
+export const CLAUDE_LOGIN_HINT = "Войди на сервере командой claude auth login (или задай ANTHROPIC_API_KEY)";
+const POLL_INTERVAL_MS = 60_000;
 
 export class CodexAuthService {
   private readonly authListeners = new Set<AuthListener>();
   private readonly loginListeners = new Set<LoginListener>();
-  private readonly unsubscribe: () => void;
-  private pendingLoginId: string | null = null;
   private cachedState: CodexAuthState | null = null;
+  private pollTimer: NodeJS.Timeout | null = null;
 
   constructor(
-    private readonly appServer: CodexAppServerTransport,
     private readonly apiKeyConfigured: boolean,
-  ) {
-    this.unsubscribe = appServer.onNotification((notification) => {
-      void this.handleNotification(notification);
-    });
-  }
+    private readonly readStatus: () => Promise<ClaudeAuthStatus> = readClaudeAuthStatus,
+  ) {}
 
   async read(): Promise<CodexAuthState> {
-    const response = await this.appServer.request<AccountReadResponse>("account/read", {
-      refreshToken: false,
-    });
-    const state = this.toState(response);
+    const status = this.apiKeyConfigured
+      ? null
+      : await this.readStatus();
+    const state = this.toState(status);
+    const previous = this.cachedState;
     this.cachedState = state;
+    if (previous && previous.ready !== state.ready) {
+      for (const listener of this.authListeners) listener(state);
+    }
+    this.updatePolling(state);
     return state;
   }
 
@@ -71,44 +63,20 @@ export class CodexAuthService {
   }
 
   async startDeviceLogin(): Promise<CodexDeviceLogin> {
-    if (this.apiKeyConfigured) {
-      throw new Error("Авторизация управляется ключом на сервере");
-    }
-    await this.cancelPendingLogin();
-    const response = await this.appServer.request<DeviceLoginResponse>("account/login/start", {
-      type: "chatgptDeviceCode",
-    });
-    if (
-      response.type !== "chatgptDeviceCode"
-      || !response.loginId
-      || !response.verificationUrl
-      || !response.userCode
-    ) {
-      throw new Error("Codex не вернул данные для входа");
-    }
-    this.pendingLoginId = response.loginId;
-    return response;
+    throw new Error(CLAUDE_LOGIN_HINT);
   }
 
   async cancelPendingLogin(): Promise<boolean> {
-    const loginId = this.pendingLoginId;
-    if (!loginId) return false;
-    this.pendingLoginId = null;
-    await this.appServer.request("account/login/cancel", { loginId });
-    return true;
+    return false;
   }
 
   async logout(): Promise<void> {
-    if (this.apiKeyConfigured) {
-      throw new Error("Авторизация управляется ключом на сервере");
-    }
-    await this.cancelPendingLogin();
-    await this.appServer.request("account/logout");
-    await this.emitAuthState();
+    throw new Error("Вход общий с Claude Code и VS Code на сервере. Выйти можно командой claude auth logout");
   }
 
   onAuthChanged(listener: AuthListener): () => void {
     this.authListeners.add(listener);
+    if (this.cachedState) this.updatePolling(this.cachedState);
     return () => this.authListeners.delete(listener);
   }
 
@@ -118,55 +86,48 @@ export class CodexAuthService {
   }
 
   dispose(): void {
-    this.unsubscribe();
+    if (this.pollTimer) clearInterval(this.pollTimer);
+    this.pollTimer = null;
     this.authListeners.clear();
     this.loginListeners.clear();
     this.cachedState = null;
   }
 
-  private async handleNotification(notification: AppServerNotification): Promise<void> {
-    if (notification.method === "account/login/completed") {
-      const completion = parseLoginCompletion(notification.params);
-      if (!completion) return;
-      if (!completion.loginId || completion.loginId === this.pendingLoginId) {
-        this.pendingLoginId = null;
-      }
-      for (const listener of this.loginListeners) listener(completion);
-      await this.emitAuthState();
+  /** While logged out, check periodically so queued work resumes after `claude auth login`. */
+  private updatePolling(state: CodexAuthState): void {
+    if (state.ready) {
+      if (this.pollTimer) clearInterval(this.pollTimer);
+      this.pollTimer = null;
       return;
     }
-    if (notification.method === "account/updated") {
-      await this.emitAuthState();
-    }
+    if (this.pollTimer || this.authListeners.size === 0) return;
+    this.pollTimer = setInterval(() => {
+      void this.read().catch(() => {});
+    }, POLL_INTERVAL_MS);
+    this.pollTimer.unref?.();
   }
 
-  private async emitAuthState(): Promise<void> {
-    if (this.authListeners.size === 0) return;
-    try {
-      const state = await this.read();
-      for (const listener of this.authListeners) listener(state);
-    } catch {
-      // A subsequent UI action will retry account/read and show the real error.
+  private toState(status: ClaudeAuthStatus | null): CodexAuthState {
+    if (this.apiKeyConfigured) {
+      return {
+        account: { type: "apiKey" },
+        requiresOpenaiAuth: false,
+        ready: true,
+        managedByApiKey: true,
+      };
     }
-  }
-
-  private toState(response: AccountReadResponse): CodexAuthState {
+    const loggedIn = status?.loggedIn === true;
     return {
-      account: response.account,
-      requiresOpenaiAuth: response.requiresOpenaiAuth,
-      ready: Boolean(response.account) || !response.requiresOpenaiAuth,
-      managedByApiKey: this.apiKeyConfigured,
+      account: loggedIn
+        ? {
+            type: status?.authMethod ?? "claude.ai",
+            email: status?.email ?? null,
+            planType: status?.subscriptionType ?? null,
+          }
+        : null,
+      requiresOpenaiAuth: !loggedIn,
+      ready: loggedIn,
+      managedByApiKey: false,
     };
   }
-}
-
-function parseLoginCompletion(value: unknown): CodexLoginCompletion | null {
-  if (!isRecord(value) || typeof value.success !== "boolean") return null;
-  const loginId = typeof value.loginId === "string" ? value.loginId : null;
-  const error = typeof value.error === "string" ? value.error : null;
-  return { loginId, success: value.success, error };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

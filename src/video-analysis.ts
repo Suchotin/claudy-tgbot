@@ -6,7 +6,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 import { requireWithinAnyDirectory } from "./security.js";
 
 const MAX_INSTRUCTION_CHARS = 8_000;

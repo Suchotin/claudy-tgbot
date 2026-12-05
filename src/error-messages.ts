@@ -10,16 +10,20 @@ export interface FriendlyError {
 
 const ERROR_PATTERNS: Array<{ pattern: RegExp; message: string }> = [
   {
+    pattern: /hit your (?:usage )?limit|reached your (?:usage )?limit|out of usage|usage limit reached/i,
+    message: "Исчерпан лимит подписки Claude. Время сброса видно в «Настройки → Статус».",
+  },
+  {
     pattern: /ECONNREFUSED|ENOTFOUND|ENETUNREACH|fetch failed/i,
-    message: "Не получается подключиться к Codex API. Проверь сеть и попробуй ещё раз.",
+    message: "Не получается подключиться к Claude API. Проверь сеть и попробуй ещё раз.",
   },
   {
     pattern: /429|rate.?limit|too many requests/i,
     message: "API временно ограничил запросы. Подожди немного и попробуй снова.",
   },
   {
-    pattern: /401|unauthorized|authentication|invalid.*api.?key/i,
-    message: "Codex не авторизован на сервере. Проверь серверный вход или API-ключ.",
+    pattern: /401|unauthorized|authentication|invalid.*api.?key|please run \/login|not logged in/i,
+    message: "Claude не авторизован на сервере. Выполни на сервере claude auth login или проверь API-ключ (ANTHROPIC_API_KEY).",
   },
   {
     pattern: /403|forbidden|permission/i,

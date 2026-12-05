@@ -123,13 +123,14 @@ describe("SessionRegistry", () => {
       resumeThreadId: "thread-a",
       pendingInitialContext: undefined,
       dynamicTools: undefined,
+      dynamicToolHandler: undefined,
       developerInstructions: undefined,
       preferences: {
         model: "gpt-5.6",
         sandboxMode: "workspace-write",
         approvalPolicy: "never",
       },
-    }, expect.anything());
+    }, undefined);
   });
 
   it("persists only the current core context metadata", async () => {
@@ -171,7 +172,7 @@ describe("SessionRegistry", () => {
     expect(sessionState.create).toHaveBeenCalledWith(config, expect.objectContaining({
       resumeThreadId: "thread-backup",
       workspace: "/workspace/a",
-    }), expect.anything());
+    }), undefined);
     expect(warning).toHaveBeenCalledWith("Context metadata restored from backup");
     warning.mockRestore();
   });

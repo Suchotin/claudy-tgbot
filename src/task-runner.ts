@@ -184,7 +184,7 @@ export class TaskRunner {
     } catch (error) {
       if (this.options.isShuttingDown()) throw error;
       if (finalized) {
-        console.error("Codex prompt error after finalization:", formatError(error));
+        console.error("Claude prompt error after finalization:", formatError(error));
       } else {
         finalized = true;
         try {

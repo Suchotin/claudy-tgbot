@@ -115,7 +115,7 @@ export class TaskController {
       maxParallel: config.maxParallelCodexTasks,
       onTaskError: (error, task) => {
         if (this.shuttingDown) return;
-        console.error(`Queued Codex task ${task.id} failed for ${task.contextKey}:`, error);
+        console.error(`Queued Claude task ${task.id} failed for ${task.contextKey}:`, error);
       },
     });
   }

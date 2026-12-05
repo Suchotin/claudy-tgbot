@@ -7,7 +7,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 import { requireWithinAnyDirectory } from "./security.js";
 import { transcribeAudio, type TranscriptionResult } from "./voice.js";
 

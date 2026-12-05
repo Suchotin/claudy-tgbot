@@ -1,3 +1,5 @@
+import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
+
 import type { CodexApprovalPolicy, CodexSandboxMode, CodyConfig } from "./config.js";
 
 export interface CodexPreferences {
@@ -27,11 +29,39 @@ export interface CodexModelOption {
   }>;
 }
 
+export const FAST_SERVICE_TIER = "fast";
+
+const EFFORT_DESCRIPTIONS: Record<string, string> = {
+  low: "Быстро и экономно",
+  medium: "Баланс скорости и качества",
+  high: "Внимательно",
+  xhigh: "Очень внимательно",
+  max: "Максимально глубоко",
+};
+
+/** Maps a Claude Code model entry onto the model option the settings UI shows. */
+export function modelOptionFromClaude(info: ModelInfo): CodexModelOption {
+  return {
+    id: info.value,
+    model: info.value,
+    displayName: info.displayName.replace(/\s*\(recommended\)\s*$/iu, "").replace(/^Default$/u, "По умолчанию"),
+    description: info.description,
+    isDefault: info.value === "default",
+    defaultReasoningEffort: "",
+    supportedReasoningEfforts: (info.supportsEffort === false ? [] : info.supportedEffortLevels ?? [])
+      .map((effort) => ({ reasoningEffort: effort, description: EFFORT_DESCRIPTIONS[effort] ?? effort })),
+    defaultServiceTier: null,
+    serviceTiers: info.supportsFastMode
+      ? [{ id: FAST_SERVICE_TIER, name: "Fast", description: "Быстрый режим Claude" }]
+      : [],
+  };
+}
+
 export function findFastServiceTier(
   model: CodexModelOption,
 ): CodexModelOption["serviceTiers"][number] | undefined {
   return model.serviceTiers.find((tier) => (
-    tier.id === "priority" || tier.name.toLowerCase() === "fast"
+    tier.id === FAST_SERVICE_TIER || tier.id === "priority" || tier.name.toLowerCase() === "fast"
   ));
 }
 

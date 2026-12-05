@@ -1,4 +1,4 @@
-import type { DynamicToolCallParams, DynamicToolCallResult, DynamicToolSpec } from "./codex-app-server.js";
+import type { DynamicToolCallParams, DynamicToolCallResult, DynamicToolSpec } from "./agent-tools.js";
 import type { AutomationScheduler } from "./automation-scheduler.js";
 import type { AutomationStore } from "./automation-store.js";
 import type { AutomationSchedule, UpdateAutomationInput } from "./automation-types.js";
@@ -33,8 +33,7 @@ export const AUTOMATION_DYNAMIC_TOOL: DynamicToolSpec = {
       name: { type: "string" },
       description: { type: "string" },
       instruction: { type: "string" },
-      schedule_type: { type: "string", enum: ["once", "interval", "cron", "event"] },
-      event_name: { type: "string", enum: ["provider_outage"] },
+      schedule_type: { type: "string", enum: ["once", "interval", "cron"] },
       run_at: { type: "string", description: "ISO 8601 с часовым поясом для once." },
       every_minutes: { type: "integer", minimum: 1, description: "Интервал в минутах; минимальная частота задаётся конфигурацией Коди." },
       cron_expression: { type: "string", description: "Стандартное cron-выражение из пяти полей." },
@@ -195,10 +194,6 @@ export class AutomationToolRuntime {
 
 function requireSchedule(args: Record<string, unknown>, defaultTimezone: string): AutomationSchedule {
   const type = readString(args, "schedule_type");
-  if (type === "event") {
-    if (readString(args, "event_name") !== "provider_outage") throw new Error("Для event нужен event_name: provider_outage");
-    return { kind: "event", event: "provider_outage" };
-  }
   if (type === "once") {
     const at = readString(args, "run_at");
     if (!at) throw new Error("Для once нужен run_at в ISO 8601 с часовым поясом");

@@ -31,6 +31,13 @@ const ENV_KEYS = [
   "CODEX_SANDBOX_MODE",
   "CODEX_APPROVAL_POLICY",
   "MAX_PARALLEL_CODEX_TASKS",
+  "CODY_WORKSPACE",
+  "ANTHROPIC_API_KEY",
+  "CLAUDE_MODEL",
+  "CLAUDE_AUTOMATION_MODEL",
+  "CLAUDE_SANDBOX_MODE",
+  "CLAUDE_APPROVAL_POLICY",
+  "MAX_PARALLEL_TASKS",
 ] as const;
 
 describe("loadConfig", () => {
@@ -74,7 +81,7 @@ describe("loadConfig", () => {
     expect(config.workspace).toBe(root);
     expect(config.approvedDirectories).toEqual([root]);
     expect(config.codexSandboxMode).toBe("workspace-write");
-    expect(config.codexApprovalPolicy).toBe("never");
+    expect(config.codexApprovalPolicy).toBe("on-request");
     expect(config.maxParallelCodexTasks).toBe(2);
     expect(config.automationTimezone).toBe("Europe/Moscow");
     expect(config.automationMinIntervalMinutes).toBe(15);
@@ -148,9 +155,9 @@ describe("loadConfig", () => {
   });
 
   it("keeps the workspace inside an approved root", () => {
-    process.env.CODEX_WORKSPACE = path.dirname(root);
+    process.env.CODY_WORKSPACE = path.dirname(root);
 
-    expect(() => loadConfig()).toThrow("CODEX_WORKSPACE must stay inside APPROVED_DIRECTORIES");
+    expect(() => loadConfig()).toThrow("CODY_WORKSPACE must stay inside APPROVED_DIRECTORIES");
   });
 
   it("parses multiple owner ids", () => {

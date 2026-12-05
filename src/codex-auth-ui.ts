@@ -82,8 +82,8 @@ export class CodexAuthUi {
     if (ctx.chat?.type === "private") {
       await this.showAccount(ctx, ctx.callbackQuery?.message ? "edit" : "reply");
     } else {
-      await safeReply(ctx, "Подключи Codex в личном чате с Коди", {
-        fallbackText: "Подключи Codex в личном чате с Коди",
+      await safeReply(ctx, "Подключи Claude на сервере (claude auth login)", {
+        fallbackText: "Подключи Claude на сервере (claude auth login)",
       });
     }
     return false;
@@ -96,11 +96,11 @@ export class CodexAuthUi {
       this.options.bot,
       pending.chatId,
       pending.messageId,
-      "<b>Вход в Codex</b>\n\nВход прерван перезапуском. Попробуй ещё раз",
+      "<b>Вход в Claude</b>\n\nВход прерван перезапуском. Попробуй ещё раз",
       {
-        fallbackText: "Вход в Codex\n\nВход прерван перезапуском. Попробуй ещё раз",
+        fallbackText: "Вход в Claude\n\nВход прерван перезапуском. Попробуй ещё раз",
         replyMarkup: new InlineKeyboard()
-          .text({ text: "Войти через ChatGPT", style: "primary" }, "auth:login")
+          .text({ text: "Проверить вход", style: "primary" }, "auth:login")
           .row()
           .text("Назад", "menu:settings"),
       },
@@ -120,33 +120,11 @@ export class CodexAuthUi {
       await this.showAccount(ctx);
     });
 
+    // Claude Code is logged in on the server itself (claude auth login);
+    // the button only re-checks the shared login.
     bot.callbackQuery("auth:login", async (ctx) => {
-      if (!await this.requireOwnerPrivate(ctx)) return;
-      if (this.options.isBusy()) {
-        await ctx.answerCallbackQuery({ text: "Сначала закончу текущую работу" }).catch(() => {});
-        return;
-      }
-      await ctx.answerCallbackQuery({ text: "Готовлю вход…" }).catch(() => {});
-      try {
-        const login = await this.options.auth.startDeviceLogin();
-        const chatId = ctx.chat?.id;
-        const messageId = ctx.callbackQuery.message?.message_id;
-        if (!chatId || !messageId) {
-          await this.options.auth.cancelPendingLogin().catch(() => {});
-          return;
-        }
-        this.pending = {
-          loginId: login.loginId,
-          chatId,
-          messageId,
-          startedAt: new Date().toISOString(),
-        };
-        await this.writeJournal(this.pending);
-        const view = renderDeviceLoginView(login.verificationUrl, login.userCode);
-        await this.options.showTextScreen(ctx, view.html, view.plain, view.keyboard);
-      } catch (error) {
-        await this.show(ctx, renderLoginError(error), "edit");
-      }
+      await ctx.answerCallbackQuery({ text: "Проверяю вход…" }).catch(() => {});
+      await this.showAccount(ctx);
     });
 
     bot.callbackQuery("auth:cancel", async (ctx) => {
@@ -170,7 +148,7 @@ export class CodexAuthUi {
         await ctx.answerCallbackQuery({ text: "Сначала закончу текущую работу" }).catch(() => {});
         return;
       }
-      await ctx.answerCallbackQuery({ text: "Отключаю Codex…" }).catch(() => {});
+      await ctx.answerCallbackQuery({ text: "Отключаю Claude…" }).catch(() => {});
       try {
         await this.options.auth.logout();
         await this.showAccount(ctx);
@@ -208,7 +186,7 @@ export class CodexAuthUi {
         });
         return;
       } catch {
-        // Fall through to a generic success message: the account is still stored by Codex.
+        // Fall through to a generic success message: the account is still stored by Claude Code.
       }
     }
 
@@ -260,16 +238,16 @@ export class CodexAuthUi {
 export function renderAccountView(state: CodexAuthState, isOwner: boolean): AccountView {
   if (!state.ready) {
     const description = isOwner
-      ? "Войди через ChatGPT, чтобы Коди мог выполнять задачи"
-      : "Codex ещё не подключён. Это может сделать владелец Коди";
+      ? "Claude Code на сервере не авторизован. Выполни на сервере команду claude auth login (или задай ANTHROPIC_API_KEY), затем нажми «Проверить»"
+      : "Claude ещё не подключён. Это может сделать владелец Коди";
     const keyboard = new InlineKeyboard();
     if (isOwner) {
-      keyboard.text({ text: "Войти через ChatGPT", style: "primary" }, "auth:login").row();
+      keyboard.text({ text: "Проверить", style: "primary" }, "settings:account").row();
     }
     keyboard.text("Назад", "menu:settings");
     return {
-      html: `<b>Аккаунт Codex</b>\n\n${escapeHTML(description)}`,
-      plain: `Аккаунт Codex\n\n${description}`,
+      html: `<b>Аккаунт Claude</b>\n\n${escapeHTML(description)}`,
+      plain: `Аккаунт Claude\n\n${description}`,
       keyboard,
     };
   }
@@ -277,29 +255,26 @@ export function renderAccountView(state: CodexAuthState, isOwner: boolean): Acco
   const account = state.account;
   const details = account
     ? accountDetails(account, state.managedByApiKey)
-    : ["Codex готов к работе", "Вход для выбранного провайдера не требуется"];
+    : ["Claude готов к работе"];
   const keyboard = new InlineKeyboard();
-  if (isOwner && account && !state.managedByApiKey) {
-    keyboard.text({ text: "Выйти", style: "danger" }, "auth:logout").row();
-  }
   keyboard.text("Назад", "menu:settings");
   return {
-    html: ["<b>Аккаунт Codex</b>", "", ...details.map(escapeHTML)].join("\n"),
-    plain: ["Аккаунт Codex", "", ...details].join("\n"),
+    html: ["<b>Аккаунт Claude</b>", "", ...details.map(escapeHTML)].join("\n"),
+    plain: ["Аккаунт Claude", "", ...details].join("\n"),
     keyboard,
   };
 }
 
 export function renderDeviceLoginView(verificationUrl: string, userCode: string): AccountView {
   const html = [
-    "<b>Вход в Codex</b>",
+    "<b>Вход в Claude</b>",
     "",
-    "Открой OpenAI и введи код",
+    "Открой страницу входа и введи код",
     `<code>${escapeHTML(userCode)}</code>`,
   ].join("\n");
-  const plain = `Вход в Codex\n\nОткрой OpenAI и введи код\n${userCode}`;
+  const plain = `Вход в Claude\n\nОткрой страницу входа и введи код\n${userCode}`;
   const keyboard = new InlineKeyboard()
-    .url({ text: "Открыть OpenAI", style: "primary" }, verificationUrl)
+    .url({ text: "Открыть страницу входа", style: "primary" }, verificationUrl)
     .row()
     .text("Отменить", "auth:cancel");
   return { html, plain, keyboard };
@@ -308,8 +283,8 @@ export function renderDeviceLoginView(verificationUrl: string, userCode: string)
 function renderLogoutConfirmation(): AccountView {
   const text = "Коди не сможет выполнять задачи и автоматизации до следующего входа";
   return {
-    html: `<b>Выйти из Codex?</b>\n\n${text}`,
-    plain: `Выйти из Codex?\n\n${text}`,
+    html: `<b>Выйти из Claude?</b>\n\n${text}`,
+    plain: `Выйти из Claude?\n\n${text}`,
     keyboard: new InlineKeyboard()
       .text({ text: "Выйти", style: "danger" }, "auth:logout:confirm")
       .row()
@@ -319,8 +294,8 @@ function renderLogoutConfirmation(): AccountView {
 
 function renderLoginSuccess(): AccountView {
   return {
-    html: "<b>Готово</b>\n\nCodex подключён к ChatGPT",
-    plain: "Готово\n\nCodex подключён к ChatGPT",
+    html: "<b>Готово</b>\n\nClaude подключён",
+    plain: "Готово\n\nClaude подключён",
     keyboard: new InlineKeyboard().text("Настройки", "menu:settings"),
   };
 }
@@ -328,8 +303,8 @@ function renderLoginSuccess(): AccountView {
 function renderLoginError(error: unknown): AccountView {
   const message = error instanceof Error ? error.message : String(error);
   return {
-    html: `<b>Не удалось войти в Codex</b>\n\n${escapeHTML(message)}`,
-    plain: `Не удалось войти в Codex\n\n${message}`,
+    html: `<b>Не удалось войти в Claude</b>\n\n${escapeHTML(message)}`,
+    plain: `Не удалось войти в Claude\n\n${message}`,
     keyboard: new InlineKeyboard()
       .text({ text: "Попробовать ещё раз", style: "primary" }, "auth:login")
       .row()
@@ -343,30 +318,28 @@ function renderAccountError(error: unknown, isOwner: boolean): AccountView {
   if (isOwner) keyboard.text({ text: "Повторить", style: "primary" }, "settings:account").row();
   keyboard.text("Назад", "menu:settings");
   return {
-    html: `<b>Аккаунт Codex</b>\n\nНе удалось проверить вход\n${escapeHTML(message)}`,
-    plain: `Аккаунт Codex\n\nНе удалось проверить вход\n${message}`,
+    html: `<b>Аккаунт Claude</b>\n\nНе удалось проверить вход\n${escapeHTML(message)}`,
+    plain: `Аккаунт Claude\n\nНе удалось проверить вход\n${message}`,
     keyboard,
   };
 }
 
 function accountDetails(account: CodexAccount, managedByApiKey: boolean): string[] {
   if (managedByApiKey || account.type === "apiKey") {
-    return ["OpenAI API", "Авторизация управляется настройками сервера"];
+    return ["Anthropic API", "Авторизация управляется ключом ANTHROPIC_API_KEY на сервере"];
   }
-  const plan = account.planType ? formatPlan(account.planType) : "ChatGPT";
-  return [plan, ...(account.email ? [account.email] : [])];
+  const plan = account.planType ? formatPlan(account.planType) : "Claude";
+  return [plan, ...(account.email ? [account.email] : []), "Вход общий с Claude Code и VS Code на сервере"];
 }
 
-function formatPlan(planType: string): string {
-  const normalized = planType.trim().toLowerCase();
+export function formatPlan(planType: string): string {
+  const normalized = planType.trim().toLowerCase().replace(/^claude\s+/, "");
   const labels: Record<string, string> = {
-    free: "ChatGPT Free",
-    plus: "ChatGPT Plus",
-    pro: "ChatGPT Pro",
-    team: "ChatGPT Team",
-    business: "ChatGPT Business",
-    enterprise: "ChatGPT Enterprise",
-    edu: "ChatGPT Edu",
+    free: "Claude Free",
+    pro: "Claude Pro",
+    max: "Claude Max",
+    team: "Claude Team",
+    enterprise: "Claude Enterprise",
   };
-  return labels[normalized] ?? `ChatGPT ${planType}`;
+  return labels[normalized] ?? `Claude ${planType.replace(/^claude\s+/i, "")}`;
 }

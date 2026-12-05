@@ -107,8 +107,16 @@ export function formatToolLifecycleText(
   const normalized = toolName.toLowerCase();
   const category = toolName.startsWith("search:")
     ? "search"
-    : normalized === "file_change" || normalized.includes("apply_patch")
+    : toolName.startsWith("fetch:")
+      ? "web"
+    : /^(read|grep|glob):/.test(toolName)
+      ? "read"
+    : /^(edit|write|notebookedit):/.test(toolName)
+      || normalized === "file_change"
+      || normalized.includes("apply_patch")
       ? "files"
+    : toolName.startsWith("agent:")
+      ? "agent"
       : normalized.includes("imagegen")
         ? "imagegen"
         : normalized.includes("view_image")
@@ -121,6 +129,8 @@ export function formatToolLifecycleText(
   const messages = {
     command: { running: "Выполняю команду", completed: "Команда выполнена", failed: "Команда завершилась с ошибкой" },
     search: { running: "Ищу информацию", completed: "Поиск завершён", failed: "Поиск завершился с ошибкой" },
+    web: { running: "Открываю страницу", completed: "Страница загружена", failed: "Не удалось открыть страницу" },
+    read: { running: "Изучаю файлы", completed: "Файлы изучены", failed: "Не удалось прочитать файлы" },
     files: { running: "Работаю с файлами", completed: "Работа с файлами завершена", failed: "Работа с файлами завершилась с ошибкой" },
     imagegen: { running: "Создаю изображение", completed: "Изображение создано", failed: "Не удалось создать изображение" },
     image: { running: "Изучаю изображение", completed: "Изображение изучено", failed: "Не удалось изучить изображение" },

@@ -1,8 +1,7 @@
 import { readCodexStatus, renderCodexStatus } from "../src/codex-status.js";
-import type { CodexAppServerTransport } from "../src/codex-session.js";
 import type { CodyConfig } from "../src/config.js";
 
-describe("Codex status", () => {
+describe("Claude status", () => {
   const config: CodyConfig = {
     telegramBotToken: "token",
     telegramApiRoot: "https://api.telegram.org",
@@ -18,53 +17,37 @@ describe("Codex status", () => {
     automationTimezone: "Europe/Moscow",
   };
 
-  it("reads native account limits and renders the current Codex state", async () => {
-    const transport = {
-      request: vi.fn(async (method: string) => {
-        if (method === "account/read") {
-          return { account: { type: "chatgpt", planType: "prolite" } };
-        }
-        if (method === "account/rateLimits/read") {
-          return {
-            rateLimits: emptyLimit(),
-            rateLimitsByLimitId: {
-              codex: {
-                limitId: "codex",
-                limitName: null,
-                primary: {
-                  usedPercent: 72,
-                  windowDurationMins: 10_080,
-                  resetsAt: 1_786_161_048,
-                },
-                secondary: null,
-                planType: "prolite",
-              },
-              codex_bengalfox: {
-                limitId: "codex_bengalfox",
-                limitName: "GPT-5.3-Codex-Spark",
-                primary: {
-                  usedPercent: 0,
-                  windowDurationMins: 10_080,
-                  resetsAt: null,
-                },
-                secondary: null,
-                planType: "prolite",
-              },
-            },
-          };
-        }
-        return { config: { model: null } };
-      }),
-      onNotification: vi.fn(),
-      dispose: vi.fn(),
-    } as unknown as CodexAppServerTransport;
+  it("reads Claude plan limits and renders the current state", async () => {
+    const readSnapshot = vi.fn(async () => ({
+      planType: "Claude Pro",
+      usage: {
+        session: {
+          total_cost_usd: 0,
+          total_api_duration_ms: 0,
+          total_duration_ms: 0,
+          total_lines_added: 0,
+          total_lines_removed: 0,
+          model_usage: {},
+        },
+        subscription_type: "pro",
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 2, resets_at: "2026-12-05T19:19:59+00:00" },
+          seven_day: { utilization: 72, resets_at: "2026-12-09T10:59:59+00:00" },
+          model_scoped: [
+            { display_name: "Fable", utilization: 10, resets_at: "2026-12-09T11:00:00+00:00" },
+            { display_name: "Unused", utilization: 0, resets_at: null },
+          ],
+        },
+        behaviors: null,
+      },
+    }));
 
     const status = await readCodexStatus(
-      transport,
       config,
-      { threadId: "019fd258-0be5-7dd3-9f66-e119d8f296c1", workspace: "/workspace" },
+      { threadId: "4eed6077-caa6-416f-a5d4-3408f221e1ca", workspace: "/workspace" },
       {
-        model: "gpt-5.6-sol",
+        model: "claude-opus-5-5",
         reasoningEffort: "high",
         tokenUsage: {
           total: usage(80_000),
@@ -72,26 +55,31 @@ describe("Codex status", () => {
           modelContextWindow: 100_000,
         },
       },
+      readSnapshot as never,
     );
     const rendered = renderCodexStatus(status);
 
-    expect(rendered.html).toContain("gpt-5.6-sol · high");
-    expect(rendered.html).toContain("полный доступ · без подтверждений");
+    expect(readSnapshot).toHaveBeenCalledWith("/workspace");
+    expect(rendered.html).toContain("Статус Claude");
+    expect(rendered.html).toContain("claude-opus-5-5 · high");
+    expect(rendered.html).toContain("полный доступ");
     expect(rendered.html).toContain("75% свободно · 25 тыс. / 100 тыс.");
-    expect(rendered.html).toContain("Codex · неделя:</b> 28% осталось");
-    expect(rendered.html).toContain("GPT-5.3-Codex-Spark · неделя:</b> 100% осталось");
-    expect(rendered.html).toContain("ChatGPT Pro");
-    expect(rendered.html).toContain("Автоматизации:</b> Автовыбор Codex · Europe/Moscow");
+    expect(rendered.html).toContain("Claude · 5 ч.:</b> 98% осталось");
+    expect(rendered.html).toContain("Claude · неделя:</b> 28% осталось");
+    expect(rendered.html).toContain("Fable · неделя:</b> 90% осталось");
+    expect(rendered.html).not.toContain("Unused");
+    expect(rendered.html).toContain("Claude Pro");
+    expect(rendered.html).toContain("Автоматизации:</b> по умолчанию Claude Code · Europe/Moscow");
   });
 
   it("shows durable automation scheduler health", () => {
     const rendered = renderCodexStatus({
-      model: "gpt-5.6-sol",
+      model: "claude-opus-5-5",
       threadId: null,
       workspace: "/workspace",
       sandboxMode: "danger-full-access",
       approvalPolicy: "never",
-      automationModel: "gpt-5.6-sol",
+      automationModel: "claude-opus-5-5",
       automationTimezone: "Europe/Moscow",
       rateLimits: [],
       automationHealth: {
@@ -112,38 +100,28 @@ describe("Codex status", () => {
   });
 
   it("keeps session status useful when account limits are unavailable", async () => {
-    const transport = {
-      request: vi.fn().mockRejectedValue(new Error("offline")),
-      onNotification: vi.fn(),
-      dispose: vi.fn(),
-    } as unknown as CodexAppServerTransport;
     const status = await readCodexStatus(
-      transport,
       config,
       { threadId: null, workspace: "/workspace" },
       {},
+      vi.fn().mockRejectedValue(new Error("offline")),
     );
 
     const rendered = renderCodexStatus(status);
-    expect(rendered.plain).toContain("Автовыбор Codex");
+    expect(rendered.plain).toContain("по умолчанию Claude Code");
     expect(rendered.plain).toContain("Данные о лимитах недоступны.");
   });
 
   it("shows a separately pinned automation model", async () => {
-    const transport = {
-      request: vi.fn().mockRejectedValue(new Error("offline")),
-      onNotification: vi.fn(),
-      dispose: vi.fn(),
-    } as unknown as CodexAppServerTransport;
     const status = await readCodexStatus(
-      transport,
-      { ...config, codexModel: "gpt-chat", automationModel: "gpt-background" },
+      { ...config, codexModel: "opus", automationModel: "haiku" },
       { threadId: null, workspace: "/workspace" },
       {},
+      vi.fn().mockResolvedValue({ usage: null }),
     );
 
     expect(renderCodexStatus(status).plain).toContain(
-      "Автоматизации: gpt-background · Europe/Moscow",
+      "Автоматизации: haiku · Europe/Moscow",
     );
   });
 });
@@ -155,15 +133,5 @@ function usage(totalTokens: number) {
     cachedInputTokens: 0,
     outputTokens: 0,
     reasoningOutputTokens: 0,
-  };
-}
-
-function emptyLimit() {
-  return {
-    limitId: "codex",
-    limitName: null,
-    primary: null,
-    secondary: null,
-    planType: "prolite",
   };
 }

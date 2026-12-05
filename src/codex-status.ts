@@ -1,22 +1,8 @@
-import type { CodexAppServerTransport, CodexSessionInfo, CodexSessionStatus } from "./codex-session.js";
+import type { CodexSessionInfo, CodexSessionStatus } from "./codex-session.js";
 import type { CodyConfig } from "./config.js";
 import type { AutomationSchedulerHealth } from "./automation-types.js";
+import { readClaudeUsage, withControlQuery, type ClaudeUsage } from "./claude-runtime.js";
 import { escapeHTML } from "./format.js";
-
-interface AccountResponse {
-  account: null | {
-    type: "apiKey" | "chatgpt" | "amazonBedrock";
-    planType?: string;
-  };
-}
-
-interface ConfigResponse {
-  config?: {
-    model?: string | null;
-    model_reasoning_effort?: string | null;
-    service_tier?: string | null;
-  };
-}
 
 interface RateLimitWindow {
   usedPercent: number;
@@ -30,11 +16,6 @@ interface RateLimitSnapshot {
   primary: RateLimitWindow | null;
   secondary: RateLimitWindow | null;
   planType: string | null;
-}
-
-interface RateLimitsResponse {
-  rateLimits: RateLimitSnapshot;
-  rateLimitsByLimitId: Record<string, RateLimitSnapshot> | null;
 }
 
 export interface CodexStatusData {
@@ -59,45 +40,88 @@ export interface RenderedCodexStatus {
   plain: string;
 }
 
+export interface ClaudeStatusSnapshot {
+  authType?: string;
+  planType?: string;
+  usage: ClaudeUsage | null;
+}
+
+const DEFAULT_MODEL_LABEL = "по умолчанию Claude Code";
+
+export async function readClaudeStatusSnapshot(cwd?: string): Promise<ClaudeStatusSnapshot> {
+  return withControlQuery(async (control, snapshot) => ({
+    ...(snapshot.account.apiKeySource && snapshot.account.apiKeySource !== "none"
+      && !snapshot.account.subscriptionType
+      ? { authType: "apiKey" }
+      : {}),
+    ...(snapshot.account.subscriptionType ? { planType: snapshot.account.subscriptionType } : {}),
+    usage: await readClaudeUsage(control),
+  }), { cwd });
+}
+
 export async function readCodexStatus(
-  appServer: CodexAppServerTransport,
   config: CodyConfig,
   sessionInfo: CodexSessionInfo,
   sessionStatus: CodexSessionStatus,
+  readSnapshot: (cwd?: string) => Promise<ClaudeStatusSnapshot> = readClaudeStatusSnapshot,
 ): Promise<CodexStatusData> {
-  const [accountResult, limitsResult, configResult] = await Promise.allSettled([
-    appServer.request<AccountResponse>("account/read", { refreshToken: false }),
-    appServer.request<RateLimitsResponse>("account/rateLimits/read"),
-    appServer.request<ConfigResponse>("config/read", { includeLayers: false }),
-  ]);
-  const account = accountResult.status === "fulfilled" ? accountResult.value.account : null;
-  const limits = limitsResult.status === "fulfilled"
-    ? uniqueRateLimits(limitsResult.value)
-    : [];
-  const effectiveConfig = configResult.status === "fulfilled" ? configResult.value.config : undefined;
-
+  const snapshot = await readSnapshot(sessionInfo.workspace).catch(() => ({ usage: null }) as ClaudeStatusSnapshot);
   return {
-    model: sessionStatus.model
-      ?? config.codexModel
-      ?? effectiveConfig?.model
-      ?? "Автовыбор Codex",
-    reasoningEffort: sessionStatus.reasoningEffort ?? effectiveConfig?.model_reasoning_effort,
-    serviceTier: sessionStatus.serviceTier ?? effectiveConfig?.service_tier,
-    ...(account?.type ? { authType: account.type } : {}),
-    ...(account?.planType ? { planType: account.planType } : {}),
+    model: sessionStatus.model ?? config.codexModel ?? DEFAULT_MODEL_LABEL,
+    reasoningEffort: sessionStatus.reasoningEffort,
+    serviceTier: sessionStatus.serviceTier,
+    ...(snapshot.authType ? { authType: snapshot.authType } : {}),
+    ...(snapshot.planType ? { planType: snapshot.planType } : {}),
     threadId: sessionInfo.threadId,
     workspace: sessionInfo.workspace,
     sandboxMode: config.codexSandboxMode,
     approvalPolicy: config.codexApprovalPolicy,
-    automationModel:
-      config.automationModel
-      ?? config.codexModel
-      ?? effectiveConfig?.model
-      ?? "Автовыбор Codex",
+    automationModel: config.automationModel ?? config.codexModel ?? DEFAULT_MODEL_LABEL,
     automationTimezone: config.automationTimezone,
     tokenUsage: sessionStatus.tokenUsage,
-    rateLimits: limits,
+    rateLimits: claudeRateLimits(snapshot.usage),
   };
+}
+
+export function claudeRateLimits(usage: ClaudeUsage | null): RateLimitSnapshot[] {
+  const limits = usage?.rate_limits;
+  if (!usage?.rate_limits_available || !limits) return [];
+  const window = (
+    value: { utilization: number | null; resets_at: string | null } | null | undefined,
+    minutes: number,
+  ): RateLimitWindow | null => {
+    if (!value || value.utilization === null) return null;
+    const reset = value.resets_at ? Date.parse(value.resets_at) : Number.NaN;
+    return {
+      usedPercent: value.utilization,
+      windowDurationMins: minutes,
+      resetsAt: Number.isFinite(reset) ? Math.floor(reset / 1_000) : null,
+    };
+  };
+  const snapshots: RateLimitSnapshot[] = [{
+    limitId: "claude",
+    limitName: "Claude",
+    primary: window(limits.five_hour, 300),
+    secondary: window(limits.seven_day, 10_080),
+    planType: usage.subscription_type,
+  }];
+  for (const [id, name] of [["seven_day_opus", "Opus"], ["seven_day_sonnet", "Sonnet"]] as const) {
+    const scoped = window(limits[id], 10_080);
+    if (scoped) snapshots.push({ limitId: id, limitName: name, primary: scoped, secondary: null, planType: null });
+  }
+  for (const scoped of limits.model_scoped ?? []) {
+    const scopedWindow = window(scoped, 10_080);
+    if (scopedWindow && scopedWindow.usedPercent > 0) {
+      snapshots.push({
+        limitId: `model:${scoped.display_name}`,
+        limitName: scoped.display_name,
+        primary: scopedWindow,
+        secondary: null,
+        planType: null,
+      });
+    }
+  }
+  return snapshots.filter((limit) => limit.primary || limit.secondary);
 }
 
 export function renderCodexStatus(status: CodexStatusData): RenderedCodexStatus {
@@ -119,7 +143,7 @@ export function renderCodexStatus(status: CodexStatusData): RenderedCodexStatus 
     : undefined;
 
   const html = [
-    "<b>Статус Codex</b>",
+    "<b>Статус Claude</b>",
     "",
     `<blockquote>${settings.join("\n")}</blockquote>`,
     "",
@@ -133,7 +157,7 @@ export function renderCodexStatus(status: CodexStatusData): RenderedCodexStatus 
     `<blockquote>${rateLimits.length > 0 ? rateLimits.join("\n\n") : "Данные о лимитах недоступны."}</blockquote>`,
   ].join("\n");
   const plain = [
-    "Статус Codex",
+    "Статус Claude",
     "",
     ...plainSettings,
     "",
@@ -174,21 +198,8 @@ function formatAge(value: string, now = new Date()): string {
   return `${Math.floor(minutes / 60)}ч`;
 }
 
-function uniqueRateLimits(response: RateLimitsResponse): RateLimitSnapshot[] {
-  const candidates = response.rateLimitsByLimitId
-    ? Object.values(response.rateLimitsByLimitId)
-    : [response.rateLimits];
-  const seen = new Set<string>();
-  return candidates.filter((limit) => {
-    const key = limit.limitId ?? limit.limitName ?? JSON.stringify(limit);
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return Boolean(limit.primary || limit.secondary);
-  });
-}
-
 function formatRateLimit(limit: RateLimitSnapshot): string[] {
-  const name = limit.limitName ?? (limit.limitId === "codex" ? "Codex" : limit.limitId) ?? "Лимит";
+  const name = limit.limitName ?? limit.limitId ?? "Лимит";
   return [limit.primary, limit.secondary]
     .filter((window): window is RateLimitWindow => Boolean(window))
     .map((window) => {
@@ -200,7 +211,7 @@ function formatRateLimit(limit: RateLimitSnapshot): string[] {
 }
 
 function formatContext(tokenUsage: CodexSessionStatus["tokenUsage"]): string {
-  if (!tokenUsage?.modelContextWindow) return "Появится после следующего ответа Codex.";
+  if (!tokenUsage?.modelContextWindow) return "Появится после следующего ответа Claude.";
   const used = Math.min(tokenUsage.last.totalTokens, tokenUsage.modelContextWindow);
   const remaining = Math.max(0, tokenUsage.modelContextWindow - used);
   const remainingPercent = Math.round((remaining / tokenUsage.modelContextWindow) * 100);
@@ -238,30 +249,21 @@ function formatAccess(
   sandboxMode: CodyConfig["codexSandboxMode"],
   approvalPolicy: CodyConfig["codexApprovalPolicy"],
 ): string {
-  const sandbox = {
+  const mode = {
     "read-only": "только чтение",
-    "workspace-write": "запись в рабочую папку",
+    "workspace-write": "авто (Claude сам решает, что безопасно)",
     "danger-full-access": "полный доступ",
   }[sandboxMode];
-  const approval = approvalPolicy === "never" ? "без подтверждений" : `подтверждения: ${approvalPolicy}`;
-  return `${sandbox} · ${approval}`;
+  if (sandboxMode === "danger-full-access") return mode;
+  const approval = approvalPolicy === "never" ? "без подтверждений" : "остальное — с подтверждением в Telegram";
+  return `${mode} · ${approval}`;
 }
 
 function formatAccount(authType: string | undefined, planType: string | undefined): string {
-  if (authType === "apiKey") return "OpenAI API";
-  if (authType === "amazonBedrock") return "Amazon Bedrock";
-  const plan = {
-    free: "Free",
-    go: "Go",
-    plus: "Plus",
-    pro: "Pro",
-    prolite: "Pro",
-    team: "Team",
-    business: "Business",
-    enterprise: "Enterprise",
-    edu: "Edu",
-  }[planType ?? ""] ?? planType;
-  return plan ? `ChatGPT ${plan}` : "ChatGPT";
+  if (authType === "apiKey") return "Anthropic API";
+  if (!planType) return "Claude";
+  const normalized = planType.trim().replace(/^claude\s+/i, "");
+  return `Claude ${normalized.charAt(0).toUpperCase()}${normalized.slice(1)}`;
 }
 
 function stripTelegramHtml(value: string): string {

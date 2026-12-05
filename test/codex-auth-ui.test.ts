@@ -1,10 +1,7 @@
-import {
-  renderAccountView,
-  renderDeviceLoginView,
-} from "../src/codex-auth-ui.js";
+import { renderAccountView } from "../src/codex-auth-ui.js";
 
-describe("Codex auth UI", () => {
-  it("offers ChatGPT login only to the owner", () => {
+describe("Claude auth UI", () => {
+  it("asks the owner to log in on the server and lets them re-check", () => {
     const signedOut = {
       account: null,
       requiresOpenaiAuth: true,
@@ -12,56 +9,40 @@ describe("Codex auth UI", () => {
       managedByApiKey: false,
     };
 
-    expect(renderAccountView(signedOut, true).keyboard.inline_keyboard.flat())
-      .toContainEqual(expect.objectContaining({
-        text: "Войти через ChatGPT",
-        callback_data: "auth:login",
-        style: "primary",
-      }));
+    const ownerView = renderAccountView(signedOut, true);
+    expect(ownerView.plain).toContain("claude auth login");
+    expect(ownerView.keyboard.inline_keyboard.flat()).toContainEqual(expect.objectContaining({
+      text: "Проверить",
+      callback_data: "settings:account",
+    }));
+    expect(renderAccountView(signedOut, false).plain).toContain("владелец Коди");
     expect(renderAccountView(signedOut, false).keyboard.inline_keyboard.flat()
-      .map((button) => button.text)).not.toContain("Войти через ChatGPT");
+      .map((button) => button.text)).not.toContain("Проверить");
   });
 
-  it("shows a signed-in ChatGPT account and a destructive logout button", () => {
+  it("shows the shared Claude subscription without a Telegram logout", () => {
     const view = renderAccountView({
-      account: { type: "chatgpt", email: "cody@example.com", planType: "pro" },
-      requiresOpenaiAuth: true,
+      account: { type: "claude.ai", email: "cody@example.com", planType: "pro" },
+      requiresOpenaiAuth: false,
       ready: true,
       managedByApiKey: false,
     }, true);
 
-    expect(view.plain).toContain("ChatGPT Pro");
+    expect(view.plain).toContain("Claude Pro");
     expect(view.plain).toContain("cody@example.com");
-    expect(view.keyboard.inline_keyboard.flat()).toContainEqual(expect.objectContaining({
-      text: "Выйти",
-      callback_data: "auth:logout",
-      style: "danger",
-    }));
+    expect(view.plain).toContain("VS Code");
+    expect(view.keyboard.inline_keyboard.flat().map((button) => button.text)).not.toContain("Выйти");
   });
 
-  it("renders the official device-code URL and code", () => {
-    const view = renderDeviceLoginView(
-      "https://auth.openai.com/codex/device",
-      "ABCD-1234",
-    );
-
-    expect(view.html).toContain("<code>ABCD-1234</code>");
-    expect(view.keyboard.inline_keyboard[0]?.[0]).toMatchObject({
-      text: "Открыть OpenAI",
-      url: "https://auth.openai.com/codex/device",
-      style: "primary",
-    });
-  });
-
-  it("does not expose logout for a server-managed API key", () => {
+  it("describes a server-managed Anthropic API key", () => {
     const view = renderAccountView({
       account: { type: "apiKey" },
-      requiresOpenaiAuth: true,
+      requiresOpenaiAuth: false,
       ready: true,
       managedByApiKey: true,
     }, true);
 
-    expect(view.plain).toContain("управляется настройками сервера");
-    expect(view.keyboard.inline_keyboard.flat().map((button) => button.text)).not.toContain("Выйти");
+    expect(view.plain).toContain("Anthropic API");
+    expect(view.plain).toContain("ANTHROPIC_API_KEY");
   });
 });

@@ -311,7 +311,7 @@ describe("AutomationRunner", () => {
     });
   });
 
-  it("pauses immediately when Codex configuration is invalid", async () => {
+  it("pauses immediately when Claude configuration is invalid", async () => {
     const automation = automationStore.create({
       projectId: "cody",
       name: "Сломанная авторизация",
@@ -342,7 +342,7 @@ describe("AutomationRunner", () => {
     expect(automationStore.require(automation.id)).toMatchObject({
       state: "paused",
       consecutiveFailures: 0,
-      pausedReason: expect.stringContaining("Codex не авторизован"),
+      pausedReason: expect.stringContaining("Claude не авторизован"),
     });
   });
 

@@ -1,5 +1,3 @@
-import { ProviderIncidentMonitor } from "./provider-incidents.js";
-import path from "node:path";
 
 import { Api } from "grammy";
 
@@ -20,7 +18,8 @@ import {
   ManagedBotService,
 } from "./managed-bots.js";
 import { PROJECT_DEVELOPER_INSTRUCTIONS, PROJECT_DYNAMIC_TOOLS, ProjectToolRuntime } from "./project-tools.js";
-import { CodexProjectAvatarGenerator, ProjectAvatarService } from "./project-avatar.js";
+import { CODY_TOOLS_NOTE } from "./agent-tools.js";
+import type { ProjectAvatarService } from "./project-avatar.js";
 import { ProjectStore } from "./project-store.js";
 import { ProjectWorkLock } from "./project-work-lock.js";
 import {
@@ -55,7 +54,6 @@ let projectAvatars: ProjectAvatarService | undefined;
 let managedBots: ManagedBotService | undefined;
 let automationStore: AutomationStore | undefined;
 let automationScheduler: AutomationScheduler | undefined;
-let incidentMonitor: ProviderIncidentMonitor | undefined;
 let unsubscribeAuth: (() => void) | undefined;
 
 try {
@@ -64,15 +62,8 @@ try {
     rootDirectory: `${config.workspace}/.cody-tgbot/projects`,
     approvedDirectories: config.approvedDirectories,
   });
-  projectAvatars = new ProjectAvatarService(projectStore, {
-    generator: new CodexProjectAvatarGenerator({
-      canonicalReferences: [
-        path.resolve(process.cwd(), "assets/cody/reference-primary.png"),
-        path.resolve(process.cwd(), "assets/cody/reference-full.png"),
-      ],
-    }),
-  });
-  await projectAvatars.start();
+  // Project avatars were drawn by an image-generation model, which Claude
+  // does not have; project cards work without them.
   const telegramApi = new Api(config.telegramBotToken, { apiRoot: config.telegramApiRoot });
   managedBots = new ManagedBotService({
     rootDirectory: `${config.workspace}/.cody-tgbot/managed-bots`,
@@ -115,7 +106,6 @@ try {
       }
     },
   });
-  incidentMonitor = new ProviderIncidentMonitor({ store: automationStore, scheduler: automationScheduler, ownerUserId: config.telegramOwnerUserId });
   const automationTools = new AutomationToolRuntime({
     store: automationStore,
     scheduler: automationScheduler,
@@ -158,6 +148,7 @@ try {
       ...(telegramHistory ? [TELEGRAM_HISTORY_DYNAMIC_TOOL] : []),
     ],
     developerInstructions: [
+      CODY_TOOLS_NOTE,
       PROJECT_DEVELOPER_INSTRUCTIONS,
       MANAGED_BOT_DEVELOPER_INSTRUCTIONS,
       AUTOMATION_DEVELOPER_INSTRUCTIONS,
@@ -226,7 +217,7 @@ try {
   if (config.codexModel) {
     console.log(`Default model: ${config.codexModel}`);
   }
-  console.log(`Codex launch: ${config.codexSandboxMode} / ${config.codexApprovalPolicy}`);
+  console.log(`Claude access: ${config.codexSandboxMode} / ${config.codexApprovalPolicy}`);
   console.log("Session mode: per Telegram context");
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
@@ -234,7 +225,6 @@ try {
   registry?.disposeAll();
   projectAvatars?.dispose();
   automationScheduler?.dispose();
-  incidentMonitor?.dispose();
   automationStore?.close();
   process.exit(1);
 }
@@ -253,7 +243,6 @@ const shutdown = (signal: NodeJS.Signals) => {
   unsubscribeAuth?.();
   projectAvatars?.dispose();
   automationScheduler?.dispose();
-  incidentMonitor?.dispose();
   if (bot) bot.stop();
 
   setTimeout(() => {
@@ -277,7 +266,6 @@ async function startPolling(): Promise<void> {
       onStart: () => {
         restartAttempts = 0;
         automationScheduler?.start();
-        incidentMonitor?.start();
       },
     });
   } catch (error) {

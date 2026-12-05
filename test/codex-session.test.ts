@@ -1,617 +1,572 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+
+import type {
+  CanUseTool,
+  Options,
+  Query,
+  SDKMessage,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import { vi } from "vitest";
 
 import {
   CodexSessionService,
-  type CodexAppServerTransport,
   type CodexSessionCallbacks,
+  type QueryFunction,
 } from "../src/codex-session.js";
-import type { AppServerRequest, AppServerRequestHandler } from "../src/codex-app-server.js";
 import type { CodyConfig } from "../src/config.js";
 
-class FakeAppServer implements CodexAppServerTransport {
-  readonly requests: Array<{ method: string; params: unknown }> = [];
-  readonly listeners = new Set<(notification: { method: string; params?: unknown }) => void>();
-  readonly requestListeners = new Set<AppServerRequestHandler>();
-  notificationsAfterTurnStart: Array<{ method: string; params?: unknown }> = [];
-  nextThreadId = "0198-thread";
-  nextTurnId = "0198-turn";
-  disposed = false;
+const config: CodyConfig = {
+  telegramBotToken: "token",
+  telegramApiRoot: "https://api.telegram.org",
+  telegramLocalMode: false,
+  telegramAllowedUserIds: [1],
+  telegramAllowedUserIdSet: new Set([1]),
+  telegramOwnerUserId: 1,
+  workspace: "/workspace",
+  approvedDirectories: ["/workspace"],
+  maxFileSize: 1,
+  automationTimezone: "Europe/Moscow",
+  automationMinIntervalMinutes: 15,
+  maxActiveAutomations: 20,
+  maxParallelAutomations: 2,
+  openRouterVideoToolApiUrl: "https://openrouter.ai/api/v1",
+  videoAnalysisModel: "test",
+  videoAnalysisPublicRoot: "/tmp",
+  videoAnalysisPublicBaseUrl: "https://example.com",
+  videoAnalysisAuditPath: "/tmp/video.jsonl",
+  mediaTranscriptionAuditPath: "/tmp/media.jsonl",
+  codexSandboxMode: "workspace-write",
+  codexApprovalPolicy: "on-request",
+  maxParallelCodexTasks: 2,
+};
 
-  async request<T>(method: string, params?: unknown): Promise<T> {
-    this.requests.push({ method, params });
-    if (method === "thread/start" || method === "thread/resume") {
-      const threadId = method === "thread/resume"
-        ? (params as { threadId: string }).threadId
-        : this.nextThreadId;
-      return { thread: { id: threadId } } as T;
-    }
-    if (method === "turn/start") {
-      queueMicrotask(() => {
-        for (const notification of this.notificationsAfterTurnStart) {
-          this.emit(notification.method, notification.params);
-        }
-      });
-      return { turn: { id: this.nextTurnId } } as T;
-    }
-    if (method === "turn/steer") {
-      return { turnId: this.nextTurnId } as T;
-    }
-    return {} as T;
-  }
-
-  onNotification(listener: (notification: { method: string; params?: unknown }) => void): () => void {
-    this.listeners.add(listener);
-    return () => this.listeners.delete(listener);
-  }
-
-  onServerRequest(listener: AppServerRequestHandler): () => void {
-    this.requestListeners.add(listener);
-    return () => this.requestListeners.delete(listener);
-  }
-
-  async emitServerRequest(request: AppServerRequest): Promise<unknown> {
-    for (const listener of this.requestListeners) {
-      const result = await listener(request);
-      if (result !== undefined) return result;
-    }
-    return undefined;
-  }
-
-  dispose(): void {
-    this.disposed = true;
-  }
-
-  emit(method: string, params?: unknown): void {
-    for (const listener of this.listeners) {
-      listener({ method, params });
-    }
-  }
+interface ScriptContext {
+  options: Options;
+  /** Next user message sent into the query (the first one is the prompt). */
+  nextInput: () => Promise<SDKUserMessage | undefined>;
+  interrupted: () => boolean;
 }
 
-describe("CodexSessionService with app-server", () => {
-  const createConfig = (overrides: Partial<CodyConfig> = {}): CodyConfig => ({
-    telegramBotToken: "bot-token",
-    telegramApiRoot: "https://api.telegram.org",
-    telegramLocalMode: false,
-    telegramAllowedUserIds: [123],
-    telegramAllowedUserIdSet: new Set([123]),
-    workspace: "/workspace/base",
-    approvedDirectories: ["/workspace"],
-    maxFileSize: 20 * 1024 * 1024,
-    codexApiKey: "codex-key",
-    codexModel: "gpt-5.4",
-    codexSandboxMode: "workspace-write",
-    codexApprovalPolicy: "never",
-    maxParallelCodexTasks: 2,
-    ...overrides,
-  });
+type Script = (context: ScriptContext) => AsyncGenerator<SDKMessage>;
 
-  const createCallbacks = (): CodexSessionCallbacks => ({
+class FakeQuery {
+  readonly calls: Array<{ options: Options; inputs: SDKUserMessage[] }> = [];
+  readonly interrupt = vi.fn();
+  readonly close = vi.fn();
+  private readonly scripts: Script[] = [];
+
+  enqueue(...scripts: Script[]): this {
+    this.scripts.push(...scripts);
+    return this;
+  }
+
+  readonly fn: QueryFunction = ({ prompt, options }) => {
+    const script = this.scripts.shift();
+    if (!script) throw new Error("No scripted query");
+    const call = { options, inputs: [] as SDKUserMessage[] };
+    this.calls.push(call);
+    const iterator = prompt[Symbol.asyncIterator]();
+    let interrupted = false;
+    const interrupt = this.interrupt;
+    interrupt.mockImplementation(async () => {
+      interrupted = true;
+    });
+    const nextInput = async () => {
+      const next = await iterator.next();
+      if (next.done) return undefined;
+      call.inputs.push(next.value);
+      return next.value;
+    };
+    const generator = (async function* () {
+      await nextInput();
+      yield* script({ options, nextInput, interrupted: () => interrupted });
+    })();
+    return Object.assign(generator, {
+      interrupt,
+      close: this.close,
+    }) as unknown as Query;
+  };
+}
+
+function init(sessionId = "session-1", model = "claude-opus-5-5"): SDKMessage {
+  return { type: "system", subtype: "init", session_id: sessionId, model, permissionMode: "auto" } as never;
+}
+
+function* streamText(messageId: string, chunks: string[], stopReason: string): Generator<SDKMessage> {
+  const event = (value: Record<string, unknown>) => ({
+    type: "stream_event",
+    parent_tool_use_id: null,
+    event: value,
+  }) as never;
+  yield event({
+    type: "message_start",
+    message: {
+      id: messageId,
+      usage: { input_tokens: 1_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 4_000 },
+    },
+  });
+  yield event({ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } });
+  for (const text of chunks) {
+    yield event({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } });
+  }
+  yield event({ type: "message_delta", delta: { stop_reason: stopReason }, usage: {} });
+  yield event({ type: "message_stop" });
+}
+
+function toolUse(messageId: string, id: string, name: string, input: Record<string, unknown>): SDKMessage {
+  return {
+    type: "assistant",
+    parent_tool_use_id: null,
+    message: { id: messageId, content: [{ type: "tool_use", id, name, input }], stop_reason: null },
+  } as never;
+}
+
+function toolResult(id: string, isError = false): SDKMessage {
+  return {
+    type: "user",
+    parent_tool_use_id: null,
+    message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, is_error: isError }] },
+  } as never;
+}
+
+function result(text: string, extra: Record<string, unknown> = {}): SDKMessage {
+  return {
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    result: text,
+    uuid: "result-uuid",
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0 },
+    modelUsage: { "claude-opus-5-5": { contextWindow: 1_000_000 } },
+    ...extra,
+  } as never;
+}
+
+function callbacks(overrides: Partial<CodexSessionCallbacks> = {}): CodexSessionCallbacks {
+  return {
     onTextDelta: vi.fn(),
     onToolStart: vi.fn(),
     onToolEnd: vi.fn(),
     onAgentEnd: vi.fn(),
-    onSubagentCount: vi.fn(),
     onAgentMessageDelta: vi.fn(),
     onAgentMessageComplete: vi.fn(),
+    ...overrides,
+  };
+}
+
+function textOf(message: SDKUserMessage | undefined): string {
+  const content = message?.message.content;
+  if (!Array.isArray(content)) return String(content ?? "");
+  return content
+    .filter((block) => block.type === "text")
+    .map((block) => (block as { text: string }).text)
+    .join("\n");
+}
+
+async function createSession(
+  fake: FakeQuery,
+  options: Parameters<typeof CodexSessionService.create>[1] = {},
+  sessionExists = vi.fn().mockResolvedValue(false),
+) {
+  return CodexSessionService.create(config, options, { query: fake.fn, sessionExists });
+}
+
+describe("CodexSessionService with Claude Agent SDK", () => {
+  it("keeps new sessions lazy until the first prompt, then assigns a session id up front", async () => {
+    const fake = new FakeQuery();
+    const session = await createSession(fake);
+
+    expect(session.getInfo()).toEqual({ threadId: null, workspace: "/workspace" });
+    const threadId = await session.ensureThreadId();
+    expect(threadId).toMatch(/^[0-9a-f-]{36}$/u);
+    expect(await session.ensureThreadId()).toBe(threadId);
+    expect(fake.calls).toHaveLength(0);
   });
 
-  it("keeps new threads lazy until the first prompt", async () => {
-    const appServer = new FakeAppServer();
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
+  it("streams text, reports tools and completes the turn", async () => {
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield* streamText("msg-1", ["Смотрю ", "файлы"], "tool_use");
+      yield toolUse("msg-1", "tool-1", "Bash", { command: "ls -la" });
+      yield toolResult("tool-1");
+      yield* streamText("msg-2", ["Готово: ", "всё на месте"], "end_turn");
+      yield result("Готово: всё на месте");
+    });
+    const session = await createSession(fake);
+    const cb = callbacks();
 
-    expect(service.hasActiveThread()).toBe(true);
-    expect(service.getInfo().threadId).toBeNull();
-    expect(appServer.requests).toEqual([]);
+    await session.prompt("Проверь папку", cb);
+
+    const call = fake.calls[0]!;
+    expect(call.options).toMatchObject({
+      cwd: "/workspace",
+      includePartialMessages: true,
+      permissionMode: "auto",
+      systemPrompt: { type: "preset", preset: "claude_code" },
+    });
+    expect(call.options.sessionId).toBe(session.getInfo().threadId);
+    expect(call.options.resume).toBeUndefined();
+    expect(textOf(call.inputs[0])).toBe("Проверь папку");
+    expect(cb.onTextDelta).toHaveBeenCalledWith("Смотрю ");
+    expect(cb.onAgentMessageDelta).toHaveBeenCalledWith("msg-1:0", "файлы", "Смотрю файлы", null);
+    expect(cb.onAgentMessageComplete).toHaveBeenCalledWith("msg-1:0", "Смотрю файлы", "commentary");
+    expect(cb.onAgentMessageComplete).toHaveBeenCalledWith("msg-2:0", "Готово: всё на месте", null);
+    expect(cb.onToolStart).toHaveBeenCalledWith("ls -la", "tool-1");
+    expect(cb.onToolEnd).toHaveBeenCalledWith("tool-1", false);
+    expect(cb.onAgentEnd).toHaveBeenCalledWith("completed");
+    expect(session.isProcessing()).toBe(false);
+    expect(session.getStatus()).toMatchObject({
+      model: "claude-opus-5-5",
+      tokenUsage: { last: { totalTokens: 5_000 }, modelContextWindow: 1_000_000 },
+    });
   });
 
-  it("starts a thread and streams agent text through one long-lived transport", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    appServer.notificationsAfterTurnStart = [
-      { method: "turn/started", params: { threadId: "0198-thread", turn: { id: "0198-turn" } } },
-      {
-        method: "item/agentMessage/delta",
-        params: { threadId: "0198-thread", turnId: "0198-turn", itemId: "msg-1", delta: "При" },
+  it("resumes the session on later turns and for restored dialogs", async () => {
+    const fake = new FakeQuery().enqueue(
+      async function* () {
+        yield init();
+        yield result("one");
       },
-      {
-        method: "item/agentMessage/delta",
-        params: { threadId: "0198-thread", turnId: "0198-turn", itemId: "msg-1", delta: "вет" },
+      async function* () {
+        yield init();
+        yield result("two");
       },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "msg-1", type: "agentMessage", text: "Привет" },
-        },
+      async function* () {
+        yield init("restored");
+        yield result("three");
       },
-      {
-        method: "thread/tokenUsage/updated",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          tokenUsage: {
-            total: {
-              totalTokens: 50_000,
-              inputTokens: 40_000,
-              cachedInputTokens: 30_000,
-              outputTokens: 10_000,
-              reasoningOutputTokens: 5_000,
-            },
-            last: {
-              totalTokens: 25_000,
-              inputTokens: 20_000,
-              cachedInputTokens: 15_000,
-              outputTokens: 5_000,
-              reasoningOutputTokens: 2_500,
-            },
-            modelContextWindow: 100_000,
+    );
+    const session = await createSession(fake);
+
+    await session.prompt("first", callbacks());
+    const threadId = session.getInfo().threadId;
+    await session.prompt("second", callbacks());
+    expect(fake.calls[1]!.options.resume).toBe(threadId);
+    expect(fake.calls[1]!.options.sessionId).toBeUndefined();
+
+    const restored = await createSession(
+      fake,
+      { resumeThreadId: "restored", workspace: "/workspace" },
+      vi.fn().mockResolvedValue(true),
+    );
+    await restored.prompt("third", callbacks());
+    expect(fake.calls[2]!.options.resume).toBe("restored");
+  });
+
+  it("serves bot tools through an in-process MCP server and injects project context once", async () => {
+    const handler = vi.fn().mockResolvedValue({ success: true, text: "{\"ok\":true}" });
+    let toolResponse: unknown;
+    const fake = new FakeQuery().enqueue(
+      async function* ({ options }) {
+        yield init();
+        const server = (options.mcpServers?.cody as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<unknown>> } } }).instance.server;
+        const list = await server._requestHandlers.get(ListToolsRequestSchema.shape.method.value)!(
+          { method: "tools/list", params: {} },
+          {},
+        );
+        expect(list).toMatchObject({
+          tools: [{ name: "project_memory", inputSchema: { type: "object" }, _meta: { "anthropic/alwaysLoad": true } }],
+        });
+        toolResponse = await server._requestHandlers.get(CallToolRequestSchema.shape.method.value)!(
+          {
+            method: "tools/call",
+            params: { name: "project_memory", arguments: { action: "read" }, _meta: { "claudecode/toolUseId": "toolu_1" } },
           },
-        },
+          {},
+        );
+        yield result("ok");
       },
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
+      async function* () {
+        yield init();
+        yield result("ok");
       },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-
-    await service.prompt("hello", callbacks);
-
-    expect(appServer.requests[0]).toEqual({
-      method: "thread/start",
-      params: {
-        model: "gpt-5.4",
-        cwd: "/workspace/base",
-        approvalPolicy: "never",
-        sandbox: "workspace-write",
-        serviceName: "cody-tgbot",
-      },
+    );
+    const session = await createSession(fake, {
+      pendingInitialContext: "Проект: Коди",
+      developerInstructions: "Будь Коди",
+      dynamicTools: [{
+        type: "function",
+        name: "project_memory",
+        description: "Память проекта",
+        inputSchema: { type: "object", properties: { action: { type: "string" } } },
+      }],
+      dynamicToolHandler: handler,
     });
-    expect(appServer.requests[1]).toEqual({
-      method: "turn/start",
-      params: {
-        threadId: "0198-thread",
-        input: [{ type: "text", text: "hello", text_elements: [] }],
-        cwd: "/workspace/base",
-        approvalPolicy: "never",
-        model: "gpt-5.4",
-        effort: null,
-        serviceTier: null,
-        sandboxPolicy: {
-          type: "workspaceWrite",
-          writableRoots: ["/workspace"],
-          networkAccess: true,
-          excludeTmpdirEnvVar: false,
-          excludeSlashTmp: false,
-        },
-      },
-    });
-    expect((callbacks.onTextDelta as ReturnType<typeof vi.fn>).mock.calls).toEqual([["При"], ["вет"]]);
-    expect(callbacks.onAgentMessageComplete).toHaveBeenCalledWith("msg-1", "Привет", null);
-    expect(callbacks.onAgentEnd).toHaveBeenCalledWith("completed");
-    expect(service.getInfo().threadId).toBe("0198-thread");
-    expect(service.getStatus()).toMatchObject({
-      model: "gpt-5.4",
-      tokenUsage: {
-        last: { totalTokens: 25_000 },
-        modelContextWindow: 100_000,
-      },
-    });
-  });
 
-  it("registers native dynamic tools and injects project context only into the first turn", async () => {
-    const appServer = new FakeAppServer();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const dynamicTools = [{
-      type: "function" as const,
-      name: "project",
-      description: "register project",
-      inputSchema: { type: "object" },
-    }];
-    const service = await CodexSessionService.create(createConfig(), {
-      dynamicTools,
-      developerInstructions: "Register durable projects.",
-    }, appServer);
-    await service.newThread("/workspace/base", "project_id: cody-tgbot");
+    await session.prompt("Что в памяти?", callbacks());
+    await session.prompt("Ещё раз", callbacks());
 
-    await service.prompt("first", createCallbacks());
-    await service.prompt("second", createCallbacks());
-
-    expect(appServer.requests[0]).toEqual({
-      method: "thread/start",
-      params: {
-        model: "gpt-5.4",
-        cwd: "/workspace/base",
-        approvalPolicy: "never",
-        sandbox: "workspace-write",
-        serviceName: "cody-tgbot",
-        developerInstructions: "Register durable projects.",
-        dynamicTools,
-      },
-    });
-    const turns = appServer.requests.filter((entry) => entry.method === "turn/start");
-    expect(turns[0]?.params).toMatchObject({
-      additionalContext: {
-        "cody-project": { value: "project_id: cody-tgbot", kind: "application" },
-      },
-    });
-    expect(turns[1]?.params).not.toHaveProperty("additionalContext");
-  });
-
-  it("reports interrupted turns separately from completed turns", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    appServer.notificationsAfterTurnStart = [
-      { method: "turn/started", params: { threadId: "0198-thread", turn: { id: "0198-turn" } } },
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "interrupted" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-
-    await service.prompt("stop", callbacks);
-
-    expect(callbacks.onAgentEnd).toHaveBeenCalledWith("interrupted");
-  });
-
-  it("preserves commentary and final-answer phases across streamed agent messages", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    appServer.notificationsAfterTurnStart = [
-      { method: "turn/started", params: { threadId: "0198-thread", turn: { id: "0198-turn" } } },
-      {
-        method: "item/started",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "commentary-1", type: "agentMessage", text: "", phase: "commentary" },
-        },
-      },
-      {
-        method: "item/agentMessage/delta",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          itemId: "commentary-1",
-          delta: "Проверяю",
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: {
-            id: "commentary-1",
-            type: "agentMessage",
-            text: "Проверяю",
-            phase: "commentary",
-          },
-        },
-      },
-      {
-        method: "item/started",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "final-1", type: "agentMessage", text: "", phase: "final_answer" },
-        },
-      },
-      {
-        method: "item/agentMessage/delta",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          itemId: "final-1",
-          delta: "Готово",
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "final-1", type: "agentMessage", text: "Готово", phase: "final_answer" },
-        },
-      },
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-
-    await service.prompt("do it", callbacks);
-
-    expect((callbacks.onAgentMessageDelta as ReturnType<typeof vi.fn>).mock.calls).toEqual([
-      ["commentary-1", "Проверяю", "Проверяю", "commentary"],
-      ["final-1", "Готово", "Готово", "final_answer"],
-    ]);
-    expect((callbacks.onAgentMessageComplete as ReturnType<typeof vi.fn>).mock.calls).toEqual([
-      ["commentary-1", "Проверяю", "commentary"],
-      ["final-1", "Готово", "final_answer"],
-    ]);
-  });
-
-  it("resumes persisted threads with the fixed launch settings", async () => {
-    const appServer = new FakeAppServer();
-    const service = await CodexSessionService.create(createConfig(), {
-      workspace: "/workspace/resumed",
-      resumeThreadId: "0198-resumed",
-    }, appServer);
-
-    expect(appServer.requests[0]).toEqual({
-      method: "thread/resume",
-      params: {
-        threadId: "0198-resumed",
-        model: "gpt-5.4",
-        cwd: "/workspace/resumed",
-        approvalPolicy: "never",
-        sandbox: "workspace-write",
-      },
-    });
-    expect(service.getInfo().threadId).toBe("0198-resumed");
-  });
-
-  it("passes text, staged files, and images using app-server input names", async () => {
-    const appServer = new FakeAppServer();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-
-    await service.prompt({
-      text: "разбери",
-      stagedFileInstructions: "Файл уже лежит в inbox",
-      imagePaths: ["/tmp/image.png"],
-    }, createCallbacks());
-
-    expect((appServer.requests[1]!.params as { input: unknown[] }).input).toEqual([
-      { type: "text", text: "Файл уже лежит в inbox\n\nразбери", text_elements: [] },
-      { type: "localImage", path: "/tmp/image.png" },
-    ]);
-  });
-
-  it("maps command and file-change lifecycles to tool callbacks", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "item/started",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "cmd-1", type: "commandExecution", command: "ls" },
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: { id: "cmd-1", type: "commandExecution", aggregatedOutput: "a\nb\n", status: "completed" },
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: {
-            id: "patch-1",
-            type: "fileChange",
-            changes: [{ kind: "update", path: "src/a.ts" }],
-            status: "completed",
-          },
-        },
-      },
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-
-    await service.prompt("work", callbacks);
-
-    expect(callbacks.onToolStart).toHaveBeenCalledWith("ls", "cmd-1");
-    expect(callbacks.onToolEnd).toHaveBeenCalledWith("cmd-1", false);
-    expect(callbacks.onToolStart).toHaveBeenCalledWith("file_change", "patch-1");
-    expect(callbacks.onToolEnd).toHaveBeenCalledWith("patch-1", false);
-  });
-
-  it("interrupts the active app-server turn", async () => {
-    const appServer = new FakeAppServer();
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-    const promptPromise = service.prompt("stop", createCallbacks());
-    await vi.waitFor(() => expect(service.isProcessing()).toBe(true));
-    await vi.waitFor(() => expect(appServer.requests.some((entry) => entry.method === "turn/start")).toBe(true));
-
-    await service.abort();
-
-    expect(appServer.requests).toContainEqual({
-      method: "turn/interrupt",
-      params: { threadId: "0198-thread", turnId: "0198-turn" },
-    });
-    appServer.emit("turn/completed", {
-      threadId: "0198-thread",
-      turn: { id: "0198-turn", status: "interrupted" },
-    });
-    await promptPromise;
-    expect(service.isProcessing()).toBe(false);
-  });
-
-  it("steers additional input into the active app-server turn", async () => {
-    const appServer = new FakeAppServer();
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-    const promptPromise = service.prompt("start", createCallbacks());
-    await vi.waitFor(() => expect(service.isProcessing()).toBe(true));
-    await vi.waitFor(() => expect(appServer.requests.some((entry) => entry.method === "turn/start")).toBe(true));
-
-    await service.steer("focus on tests");
-
-    expect(appServer.requests).toContainEqual({
-      method: "turn/steer",
-      params: {
-        threadId: "0198-thread",
-        input: [{ type: "text", text: "focus on tests", text_elements: [] }],
-        expectedTurnId: "0198-turn",
-      },
-    });
-    appServer.emit("turn/completed", {
-      threadId: "0198-thread",
-      turn: { id: "0198-turn", status: "completed" },
-    });
-    await promptPromise;
-  });
-
-  it("applies per-dialog model, reasoning, fast mode, and access", async () => {
-    const appServer = new FakeAppServer();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), {
-      preferences: {
-        model: "gpt-5.6-sol",
-        reasoningEffort: "high",
-        serviceTier: "priority",
-        sandboxMode: "read-only",
-        approvalPolicy: "on-request",
-      },
-    }, appServer);
-
-    await service.prompt("сделай", createCallbacks());
-
-    expect(appServer.requests[0]).toMatchObject({
-      method: "thread/start",
-      params: {
-        model: "gpt-5.6-sol",
-        serviceTier: "priority",
-        approvalPolicy: "on-request",
-        sandbox: "read-only",
-      },
-    });
-    expect(appServer.requests.find((entry) => entry.method === "turn/start")).toMatchObject({
-      method: "turn/start",
-      params: {
-        model: "gpt-5.6-sol",
-        effort: "high",
-        serviceTier: "priority",
-        approvalPolicy: "on-request",
-        sandboxPolicy: { type: "readOnly", networkAccess: false },
-      },
-    });
-  });
-  it("routes agent questions and approvals to the active Telegram callbacks", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    callbacks.onRequestUserInput = vi.fn(async () => ({
-      answers: { mode: { answers: ["Безопасно"] } },
+    expect(fake.calls[0]!.options.systemPrompt).toMatchObject({ append: "Будь Коди" });
+    expect(textOf(fake.calls[0]!.inputs[0])).toContain("<cody-project-context>\nПроект: Коди");
+    expect(textOf(fake.calls[1]!.inputs[0])).not.toContain("cody-project-context");
+    expect(handler).toHaveBeenCalledWith(expect.objectContaining({
+      tool: "project_memory",
+      arguments: { action: "read" },
+      callId: "toolu_1",
+      threadId: session.getInfo().threadId,
     }));
-    callbacks.onRequestApproval = vi.fn(async () => ({ decision: "accept" }));
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
-    const prompt = service.prompt("сделай", callbacks);
-    await vi.waitFor(() => expect(service.isProcessing()).toBe(true));
-    await vi.waitFor(() => expect(appServer.requests.some((entry) => entry.method === "turn/start")).toBe(true));
-
-    const answer = await appServer.emitServerRequest({
-      id: 1,
-      method: "item/tool/requestUserInput",
-      params: {
-        threadId: "0198-thread",
-        turnId: "0198-turn",
-        questions: [{ id: "mode", header: "Режим", question: "Как делать?", options: [] }],
-      },
-    });
-    const approval = await appServer.emitServerRequest({
-      id: 2,
-      method: "item/commandExecution/requestApproval",
-      params: { threadId: "0198-thread", turnId: "0198-turn", command: "npm test" },
-    });
-
-    expect(answer).toEqual({ answers: { mode: { answers: ["Безопасно"] } } });
-    expect(approval).toEqual({ decision: "accept" });
-    appServer.emit("turn/completed", {
-      threadId: "0198-thread",
-      turn: { id: "0198-turn", status: "completed" },
-    });
-    await prompt;
+    expect(toolResponse).toEqual({ content: [{ type: "text", text: "{\"ok\":true}" }] });
+    expect(session.getInfo().pendingInitialContext).toBeUndefined();
   });
 
-  it("tracks a spawned subagent until it is interrupted", async () => {
-    const appServer = new FakeAppServer();
-    const callbacks = createCallbacks();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "item/started",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: {
-            id: "sub-1-start",
-            type: "subAgentActivity",
-            agentThreadId: "agent-1",
-            agentPath: "research",
-            kind: "started",
-          },
-        },
-      },
-      {
-        method: "item/completed",
-        params: {
-          threadId: "0198-thread",
-          turnId: "0198-turn",
-          item: {
-            id: "sub-1-stop",
-            type: "subAgentActivity",
-            agentThreadId: "agent-1",
-            agentPath: "research",
-            kind: "interrupted",
-          },
-        },
-      },
-      {
-        method: "turn/completed",
-        params: { threadId: "0198-thread", turn: { id: "0198-turn", status: "completed" } },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
+  it("interrupts the active turn and reports it as interrupted", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fake = new FakeQuery().enqueue(async function* ({ interrupted }) {
+      yield init();
+      await gate;
+      yield {
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        errors: [interrupted() ? "aborted" : "unexpected"],
+        uuid: "r",
+        usage: {},
+        modelUsage: {},
+      } as never;
+    });
+    const session = await createSession(fake);
+    const cb = callbacks();
 
-    await service.prompt("исследуй", callbacks);
+    const running = session.prompt("Долгая задача", cb);
+    await vi.waitFor(() => expect(session.isProcessing()).toBe(true));
+    await vi.waitFor(() => expect(fake.calls).toHaveLength(1));
+    await session.abort();
+    release();
+    await running;
 
-    expect((callbacks.onSubagentCount as ReturnType<typeof vi.fn> | undefined)?.mock.calls)
-      .toEqual([[1], [0]]);
+    expect(fake.interrupt).toHaveBeenCalledOnce();
+    expect(cb.onAgentEnd).toHaveBeenCalledWith("interrupted");
+  });
+
+  it("steers messages into the running task and keeps earlier answers", async () => {
+    const fake = new FakeQuery().enqueue(async function* ({ nextInput }) {
+      yield init();
+      yield* streamText("msg-1", ["Первый ответ"], "end_turn");
+      const steered = await nextInput();
+      yield result("Первый ответ");
+      yield init();
+      yield* streamText("msg-2", [`Учёл: ${textOf(steered)}`], "end_turn");
+      yield result("Учёл");
+    });
+    const session = await createSession(fake);
+    const cb = callbacks();
+
+    const running = session.prompt("Сделай", cb);
+    await vi.waitFor(() => expect(cb.onAgentMessageComplete).toHaveBeenCalled());
+    await session.steer({ text: "добавь тесты" });
+    await running;
+
+    expect(cb.onAgentMessageComplete).toHaveBeenLastCalledWith(
+      "msg-2:0",
+      "Первый ответ\n\nУчёл: добавь тесты",
+      null,
+    );
+    await expect(session.steer("поздно")).rejects.toThrow("Нет активной задачи");
+  });
+
+  it("maps per-dialog model, effort, fast mode and access levels to Claude options", async () => {
+    const fake = new FakeQuery().enqueue(
+      async function* () {
+        yield init();
+        yield result("ok");
+      },
+      async function* () {
+        yield init();
+        yield result("ok");
+      },
+      async function* () {
+        yield init();
+        yield result("ok");
+      },
+    );
+    const session = await createSession(fake);
+
+    session.setPreferences({
+      model: "opus",
+      reasoningEffort: "xhigh",
+      serviceTier: "fast",
+      sandboxMode: "danger-full-access",
+      approvalPolicy: "never",
+    });
+    await session.prompt("1", callbacks());
+    expect(fake.calls[0]!.options).toMatchObject({
+      model: "opus",
+      effort: "xhigh",
+      settings: { fastMode: true },
+      permissionMode: "bypassPermissions",
+      allowDangerouslySkipPermissions: true,
+    });
+
+    session.setPreferences({ model: "default", sandboxMode: "read-only", approvalPolicy: "never" });
+    await session.prompt("2", callbacks());
+    expect(fake.calls[1]!.options.model).toBeUndefined();
+    expect(fake.calls[1]!.options).toMatchObject({
+      permissionMode: "default",
+      disallowedTools: ["Write", "Edit", "NotebookEdit"],
+    });
+
+    session.setPreferences({ reasoningEffort: "ultra", sandboxMode: "workspace-write", approvalPolicy: "on-request" });
+    await session.prompt("3", callbacks());
+    expect(fake.calls[2]!.options.effort).toBeUndefined();
+    expect(fake.calls[2]!.options.permissionMode).toBe("auto");
+  });
+
+  it("routes questions and approvals to the Telegram callbacks", async () => {
+    let canUseTool!: CanUseTool;
+    const decisions: unknown[] = [];
+    const fake = new FakeQuery().enqueue(async function* ({ options }) {
+      canUseTool = options.canUseTool!;
+      yield init();
+      const signal = new AbortController().signal;
+      decisions.push(await canUseTool("AskUserQuestion", {
+        questions: [{
+          question: "Какую базу взять?",
+          header: "База",
+          options: [{ label: "SQLite", description: "Файл" }, { label: "Postgres", description: "Сервер" }],
+          multiSelect: false,
+        }],
+      }, { signal, toolUseID: "q1", requestId: "r1" }));
+      decisions.push(await canUseTool("Bash", { command: "rm -rf build" }, {
+        signal,
+        toolUseID: "b1",
+        requestId: "r2",
+        decisionReason: "Удаление файлов",
+        suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "rm -rf build" }], behavior: "allow", destination: "session" }],
+      }));
+      decisions.push(await canUseTool("Bash", { command: "curl evil" }, { signal, toolUseID: "b2", requestId: "r3" }));
+      decisions.push(await canUseTool("mcp__cody__project", { action: "list" }, { signal, toolUseID: "c1", requestId: "r4" }));
+      yield result("ok");
+    });
+    const onRequestUserInput = vi.fn().mockResolvedValue({ answers: { "0": { answers: ["SQLite"] } } });
+    const onRequestApproval = vi.fn()
+      .mockResolvedValueOnce({ decision: "acceptForSession" })
+      .mockResolvedValueOnce({ decision: "decline" });
+    const session = await createSession(fake);
+
+    await session.prompt("Сделай базу", callbacks({ onRequestUserInput, onRequestApproval }));
+
+    expect(onRequestUserInput).toHaveBeenCalledWith({
+      questions: [expect.objectContaining({
+        id: "0",
+        header: "База",
+        question: "Какую базу взять?",
+        options: [{ label: "SQLite", description: "Файл" }, { label: "Postgres", description: "Сервер" }],
+        isOther: true,
+      })],
+    });
+    expect(decisions[0]).toMatchObject({
+      behavior: "allow",
+      updatedInput: { answers: { "Какую базу взять?": "SQLite" } },
+    });
+    expect(onRequestApproval).toHaveBeenCalledWith("item/commandExecution/requestApproval", {
+      command: "Bash: rm -rf build",
+      reason: "Удаление файлов\n\nBash: rm -rf build",
+    });
+    expect(decisions[1]).toMatchObject({
+      behavior: "allow",
+      updatedPermissions: [expect.objectContaining({ destination: "session" })],
+    });
+    expect(decisions[2]).toMatchObject({ behavior: "deny" });
+    expect(decisions[3]).toMatchObject({ behavior: "allow" });
+  });
+
+  it("denies permission prompts when approvals are disabled or nobody can answer", async () => {
+    let canUseTool!: CanUseTool;
+    const fake = new FakeQuery().enqueue(async function* ({ options }) {
+      canUseTool = options.canUseTool!;
+      yield init();
+      yield result("ok");
+    });
+    const session = await createSession(fake);
+    session.setPreferences({ sandboxMode: "read-only", approvalPolicy: "never" });
+
+    await session.prompt("Посмотри", callbacks());
+    const signal = new AbortController().signal;
+
+    await expect(canUseTool("Write", { file_path: "/workspace/a" }, { signal, toolUseID: "w", requestId: "r" }))
+      .resolves.toMatchObject({ behavior: "deny", message: expect.stringContaining("только чтение") });
+    await expect(canUseTool("AskUserQuestion", { questions: [] }, { signal, toolUseID: "q", requestId: "r" }))
+      .resolves.toMatchObject({ behavior: "deny" });
+  });
+
+  it("counts subagents while they run", async () => {
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield toolUse("msg-1", "agent-1", "Agent", { description: "Изучить тесты", prompt: "..." });
+      yield { type: "assistant", parent_tool_use_id: "agent-1", message: { id: "sub", content: [{ type: "text", text: "внутри" }] } } as never;
+      yield toolResult("agent-1");
+      yield result("ok");
+    });
+    const onSubagentCount = vi.fn();
+    const cb = callbacks({ onSubagentCount });
+    const session = await createSession(fake);
+
+    await session.prompt("Разберись", cb);
+
+    expect(onSubagentCount.mock.calls).toEqual([[1], [0]]);
+    expect(cb.onToolStart).toHaveBeenCalledWith("agent:Изучить тесты", "agent-1");
+    expect(cb.onAgentMessageComplete).not.toHaveBeenCalledWith(expect.anything(), "внутри", expect.anything());
+  });
+
+  it("uses the result text when no text was streamed", async () => {
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield result("Итог без стрима");
+    });
+    const cb = callbacks();
+    const session = await createSession(fake);
+
+    await session.prompt("?", cb);
+
+    expect(cb.onAgentMessageComplete).toHaveBeenCalledWith("result:result-uuid", "Итог без стрима", null);
+  });
+
+  it("sends images inline and staged files as text", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "cody-session-"));
+    const image = path.join(directory, "photo.png");
+    await writeFile(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield result("ok");
+    });
+    const session = await createSession(fake);
+
+    try {
+      await session.prompt({
+        text: "Что на фото?",
+        stagedFileInstructions: "Файлы лежат в /workspace/in",
+        imagePaths: [image, path.join(directory, "missing.png")],
+      }, callbacks());
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+
+    const content = fake.calls[0]!.inputs[0]!.message.content as Array<Record<string, unknown>>;
+    expect(content[0]).toMatchObject({
+      type: "image",
+      source: { type: "base64", media_type: "image/png", data: "iVBORw==" },
+    });
+    expect(textOf(fake.calls[0]!.inputs[0])).toContain("Файлы лежат в /workspace/in\n\nЧто на фото?");
+    expect(textOf(fake.calls[0]!.inputs[0])).toContain("missing.png — открой его через Read");
   });
 
   it("rejects failed turns and clears processing state", async () => {
-    const appServer = new FakeAppServer();
-    appServer.notificationsAfterTurnStart = [
-      {
-        method: "turn/completed",
-        params: {
-          threadId: "0198-thread",
-          turn: { id: "0198-turn", status: "failed", error: { message: "boom" } },
-        },
-      },
-    ];
-    const service = await CodexSessionService.create(createConfig(), undefined, appServer);
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield result("You've hit your limit · resets 7pm", { is_error: true });
+    });
+    const cb = callbacks();
+    const session = await createSession(fake);
 
-    await expect(service.prompt("fail", createCallbacks())).rejects.toThrow("boom");
-    expect(service.isProcessing()).toBe(false);
+    await expect(session.prompt("?", cb)).rejects.toThrow("You've hit your limit");
+    expect(session.isProcessing()).toBe(false);
+    expect(cb.onAgentEnd).not.toHaveBeenCalled();
   });
-
 });

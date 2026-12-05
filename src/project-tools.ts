@@ -2,7 +2,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 import {
   ProjectStore,
   type ProjectMemoryOperation,

@@ -5,7 +5,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 import { parseContextKey, type TelegramContextKey } from "./context-key.js";
 
 const DEFAULT_TIMEOUT_MS = 60_000;

@@ -8,7 +8,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 import type { TelegramContextKey } from "./context-key.js";
 import { parseContextKey } from "./context-key.js";
 import { ProjectStore } from "./project-store.js";
@@ -157,7 +157,7 @@ export class ManagedBotService {
       }
       const context = this.options.resolveContext(params.threadId);
       if (!context) {
-        return toolResult(false, { success: false, error: "Не удалось связать Codex-тред с Telegram-диалогом" });
+        return toolResult(false, { success: false, error: "Не удалось связать диалог Claude с Telegram-диалогом" });
       }
       const { chatId, messageThreadId } = parseContextKey(context.contextKey);
       if (!Number.isSafeInteger(chatId) || messageThreadId !== undefined) {

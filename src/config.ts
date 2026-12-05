@@ -54,9 +54,12 @@ export function loadConfig(): CodyConfig {
     optionalString(process.env.MAX_FILE_SIZE),
     telegramLocalMode ? 2 * 1024 * 1024 * 1024 : 20 * 1024 * 1024,
   );
-  const codexApiKey = optionalString(process.env.CODEX_API_KEY);
-  const codexModel = optionalString(process.env.CODEX_MODEL);
-  const automationModel = optionalString(process.env.CODEX_AUTOMATION_MODEL) ?? codexModel;
+  // Claude Code reads ANTHROPIC_API_KEY itself; the bot only shows that a key is used.
+  const codexApiKey = optionalString(process.env.ANTHROPIC_API_KEY);
+  const codexModel = optionalString(process.env.CLAUDE_MODEL) ?? optionalString(process.env.CODEX_MODEL);
+  const automationModel = optionalString(process.env.CLAUDE_AUTOMATION_MODEL)
+    ?? optionalString(process.env.CODEX_AUTOMATION_MODEL)
+    ?? codexModel;
   const automationTimezone = parseTimezone(
     optionalString(process.env.CODY_TIMEZONE) ?? "Europe/Moscow",
   );
@@ -97,9 +100,16 @@ export function loadConfig(): CodyConfig {
     optionalString(process.env.CODY_MEDIA_TRANSCRIPTION_AUDIT_PATH)
       ?? path.join(workspace, ".cody-tgbot", "media-transcription.jsonl"),
   );
-  const codexSandboxMode = parseSandboxMode(optionalString(process.env.CODEX_SANDBOX_MODE));
-  const codexApprovalPolicy = parseApprovalPolicy(optionalString(process.env.CODEX_APPROVAL_POLICY));
-  const maxParallelCodexTasks = parsePositiveIntEnv(optionalString(process.env.MAX_PARALLEL_CODEX_TASKS), 2);
+  const codexSandboxMode = parseSandboxMode(
+    optionalString(process.env.CLAUDE_SANDBOX_MODE) ?? optionalString(process.env.CODEX_SANDBOX_MODE),
+  );
+  const codexApprovalPolicy = parseApprovalPolicy(
+    optionalString(process.env.CLAUDE_APPROVAL_POLICY) ?? optionalString(process.env.CODEX_APPROVAL_POLICY),
+  );
+  const maxParallelCodexTasks = parsePositiveIntEnv(
+    optionalString(process.env.MAX_PARALLEL_TASKS) ?? optionalString(process.env.MAX_PARALLEL_CODEX_TASKS),
+    2,
+  );
 
   return {
     telegramBotToken,
@@ -133,14 +143,14 @@ export function loadConfig(): CodyConfig {
 
 /**
  * Workspace is derived automatically:
- * - CODEX_WORKSPACE when set
+ * - CODY_WORKSPACE (or legacy CODEX_WORKSPACE) when set
  * - APPROVED_DIRECTORY / first APPROVED_DIRECTORIES entry when set
  * - the first approved directory
  */
 function resolveWorkspace(approvedDirectories: string[]): string {
-  const explicit = optionalString(process.env.CODEX_WORKSPACE);
+  const explicit = optionalString(process.env.CODY_WORKSPACE) ?? optionalString(process.env.CODEX_WORKSPACE);
   if (explicit) {
-    return requireWithinAnyDirectory(explicit, approvedDirectories, "CODEX_WORKSPACE");
+    return requireWithinAnyDirectory(explicit, approvedDirectories, "CODY_WORKSPACE");
   }
 
   if (optionalString(process.env.APPROVED_DIRECTORY) || optionalString(process.env.APPROVED_DIRECTORIES)) {
@@ -337,7 +347,7 @@ function parseSandboxMode(raw: string | undefined): CodexSandboxMode {
 
   if (!isCodexSandboxMode(raw)) {
     console.warn(
-      `Invalid CODEX_SANDBOX_MODE value: "${raw}". Expected one of: read-only, workspace-write, danger-full-access. Falling back to "workspace-write".`,
+      `Invalid CLAUDE_SANDBOX_MODE value: "${raw}". Expected one of: read-only, workspace-write, danger-full-access. Falling back to "workspace-write".`,
     );
     return "workspace-write";
   }
@@ -347,14 +357,16 @@ function parseSandboxMode(raw: string | undefined): CodexSandboxMode {
 
 function parseApprovalPolicy(raw: string | undefined): CodexApprovalPolicy {
   if (!raw) {
-    return "never";
+    // In "auto" access Claude's classifier approves routine actions and the
+    // rest is confirmed in Telegram.
+    return "on-request";
   }
 
   if (!isCodexApprovalPolicy(raw)) {
     console.warn(
-      `Invalid CODEX_APPROVAL_POLICY value: "${raw}". Expected one of: never, on-request, on-failure, untrusted. Falling back to "never".`,
+      `Invalid CLAUDE_APPROVAL_POLICY value: "${raw}". Expected one of: never, on-request, on-failure, untrusted. Falling back to "on-request".`,
     );
-    return "never";
+    return "on-request";
   }
 
   return raw;

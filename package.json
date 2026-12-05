@@ -2,7 +2,7 @@
   "name": "cody-tgbot",
   "version": "0.1.0",
   "private": true,
-  "description": "Personal Telegram-controlled Codex agent for a Linux server",
+  "description": "Personal Telegram-controlled Claude Code agent for a Linux server",
   "license": "MIT",
   "author": "Tema Tumanov",
   "repository": {
@@ -14,10 +14,11 @@
   },
   "keywords": [
     "telegram",
-    "codex",
-    "openai",
+    "claude",
+    "claude-code",
+    "anthropic",
+    "agent-sdk",
     "bot",
-    "cli",
     "bridge"
   ],
   "type": "module",
@@ -27,14 +28,10 @@
     "start": "node dist/index.js",
     "test": "vitest run"
   },
-  "knip": {
-    "ignoreDependencies": [
-      "@openai/codex"
-    ]
-  },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "^0.3.337",
     "@grammyjs/auto-retry": "^2.0.2",
-    "@openai/codex": "0.153.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "better-sqlite3": "^13.0.3",
     "cheerio": "^1.1.2",
     "cron-parser": "^5.7.0",
@@ -46,5 +43,9 @@
     "tsx": "^4.21.0",
     "typescript": "^5.9.3",
     "vitest": "^3.2.4"
+  },
+  "allowScripts": {
+    "better-sqlite3@13.0.3": true,
+    "esbuild@0.27.4": true
   }
 }

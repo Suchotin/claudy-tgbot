@@ -4,7 +4,7 @@ import type {
   DynamicToolCallParams,
   DynamicToolCallResult,
   DynamicToolSpec,
-} from "./codex-app-server.js";
+} from "./agent-tools.js";
 
 const DEFAULT_POST_LIMIT = 20;
 const MAX_POST_LIMIT = 30;
