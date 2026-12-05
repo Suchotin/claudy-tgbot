@@ -25,7 +25,7 @@ describe("MediaTranscriptionRuntime", () => {
     });
     const transcribe = vi.fn(async () => ({
       text: "Точная расшифровка",
-      backend: "cloudflare-whisper" as const,
+      backend: "onnx-asr" as const,
       durationMs: 12,
     }));
     const runtime = new MediaTranscriptionRuntime({

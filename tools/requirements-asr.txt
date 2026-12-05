@@ -1,0 +1,7 @@
+# Local speech recognition for voice messages (tools/asr-worker.py).
+# onnx-asr is pinned to a commit with GigaAM v4 / Multilingual v2 support.
+onnx-asr[cpu,hub] @ git+https://github.com/istupakov/onnx-asr@4367c5b3f93b39f7fe9a922c41c82620beacd8f1
+onnxruntime==1.32.0
+soundfile==0.14.0
+numpy==2.5.5
+huggingface_hub==2.6.0

@@ -13,6 +13,7 @@ import {
 } from "./automation-tools.js";
 import { loadConfig, type ClaudyConfig } from "./config.js";
 import { migrateLegacyDataDirectory } from "./data-migration.js";
+import { shutdownSpeechRecognizer } from "./voice.js";
 import {
   MANAGED_BOT_DEVELOPER_INSTRUCTIONS,
   MANAGED_BOT_DYNAMIC_TOOL,
@@ -243,6 +244,7 @@ const shutdown = (signal: NodeJS.Signals) => {
 
   setTimeout(() => {
     registry?.disposeAll();
+    shutdownSpeechRecognizer();
     console.log("claudy-tgbot stopped.");
     process.exit(0);
   }, 500);

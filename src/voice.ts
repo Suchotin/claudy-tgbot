@@ -1,39 +1,236 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { existsSync } from "node:fs";
-import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 
+/**
+ * Local speech recognition through onnx-asr (tools/asr-worker.py).
+ *
+ * The default model is Sber's GigaAM v4 E2E: on Russian it makes several times
+ * fewer errors than Whisper or Parakeet and restores punctuation. The worker
+ * keeps the model in memory and is stopped after a period of silence.
+ */
 export interface TranscriptionResult {
   text: string;
-  backend: "cloudflare-whisper" | "faster-whisper";
+  backend: "onnx-asr";
   durationMs: number;
   detail?: string;
 }
 
-const CLOUDFLARE_WHISPER_MODEL = "@cf/openai/whisper-large-v3-turbo";
+export const DEFAULT_ASR_MODEL = "gigaam-v4-e2e-rnnt";
 
-let runCloudflareWhisper: (filePath: string) => Promise<TranscriptionResult> = runCloudflareWhisperRequest;
-let runFasterWhisper: (filePath: string) => Promise<TranscriptionResult> = runFasterWhisperProcess;
-
-export function _setCloudflareWhisperHook(
-  hook: (filePath: string) => Promise<TranscriptionResult>,
-): void {
-  runCloudflareWhisper = hook;
+export interface SpeechRecognizerOptions {
+  command: string;
+  args: string[];
+  model: string;
+  idleMs?: number;
+  loadTimeoutMs?: number;
+  requestTimeoutMs?: number;
 }
 
-export function _setFasterWhisperHook(
-  hook: (filePath: string) => Promise<TranscriptionResult>,
-): void {
-  runFasterWhisper = hook;
+interface PendingRequest {
+  resolve: (value: { text: string; audioSeconds?: number; elapsedMs?: number }) => void;
+  reject: (error: Error) => void;
+  timer: NodeJS.Timeout;
 }
 
-export function _resetFasterWhisperHook(): void {
-  runFasterWhisper = runFasterWhisperProcess;
+export class SpeechRecognizer {
+  private child: ChildProcessWithoutNullStreams | null = null;
+  private ready: Promise<void> | null = null;
+  private readonly pending = new Map<string, PendingRequest>();
+  private readonly stderrTail: string[] = [];
+  private nextId = 1;
+  private idleTimer: NodeJS.Timeout | null = null;
+
+  constructor(private readonly options: SpeechRecognizerOptions) {}
+
+  async transcribe(filePath: string): Promise<TranscriptionResult> {
+    const startedAt = Date.now();
+    this.clearIdle();
+    try {
+      await this.ensureStarted();
+      const result = await this.request(filePath);
+      return {
+        text: result.text,
+        backend: "onnx-asr",
+        durationMs: Date.now() - startedAt,
+        detail: [
+          this.options.model,
+          result.audioSeconds !== undefined ? `${result.audioSeconds} с аудио` : undefined,
+        ].filter(Boolean).join(" / "),
+      };
+    } finally {
+      this.scheduleIdle();
+    }
+  }
+
+  dispose(): void {
+    this.clearIdle();
+    this.stop(new Error("Распознавание речи остановлено"));
+  }
+
+  isRunning(): boolean {
+    return this.child !== null;
+  }
+
+  private ensureStarted(): Promise<void> {
+    if (this.child && this.ready) return this.ready;
+    const child = spawn(this.options.command, this.options.args, { stdio: ["pipe", "pipe", "pipe"] });
+    this.child = child;
+    this.stderrTail.length = 0;
+    let resolveReady!: () => void;
+    let rejectReady!: (error: Error) => void;
+    this.ready = new Promise<void>((resolve, reject) => {
+      resolveReady = resolve;
+      rejectReady = reject;
+    });
+    const loadTimer = setTimeout(() => {
+      rejectReady(new Error("Модель распознавания речи не загрузилась вовремя"));
+      this.stop(new Error("Модель распознавания речи не загрузилась вовремя"));
+    }, this.options.loadTimeoutMs ?? 180_000);
+
+    readline.createInterface({ input: child.stdout }).on("line", (line) => {
+      let message: Record<string, unknown>;
+      try {
+        message = JSON.parse(line) as Record<string, unknown>;
+      } catch {
+        return;
+      }
+      if (message.ready === true) {
+        clearTimeout(loadTimer);
+        resolveReady();
+        return;
+      }
+      const id = typeof message.id === "string" ? message.id : undefined;
+      const pending = id ? this.pending.get(id) : undefined;
+      if (!id || !pending) return;
+      this.pending.delete(id);
+      clearTimeout(pending.timer);
+      if (typeof message.error === "string") {
+        pending.reject(new Error(`Не удалось распознать речь: ${message.error}`));
+        return;
+      }
+      pending.resolve({
+        text: typeof message.text === "string" ? message.text : "",
+        ...(typeof message.audioSeconds === "number" ? { audioSeconds: message.audioSeconds } : {}),
+        ...(typeof message.elapsedMs === "number" ? { elapsedMs: message.elapsedMs } : {}),
+      });
+    });
+    readline.createInterface({ input: child.stderr }).on("line", (line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return;
+      this.stderrTail.push(trimmed);
+      if (this.stderrTail.length > 20) this.stderrTail.shift();
+    });
+    child.once("error", (error) => {
+      clearTimeout(loadTimer);
+      const failure = new Error(`Не удалось запустить распознавание речи: ${error.message}`);
+      rejectReady(failure);
+      this.stop(failure);
+    });
+    child.once("exit", (code, signal) => {
+      clearTimeout(loadTimer);
+      if (this.child !== child) return;
+      const detail = this.stderrTail.slice(-3).join(" | ");
+      const failure = new Error(
+        `Распознавание речи завершилось (${signal ?? `код ${code ?? "?"}`})${detail ? `: ${detail}` : ""}`,
+      );
+      rejectReady(failure);
+      this.stop(failure);
+    });
+    return this.ready;
+  }
+
+  private request(filePath: string): Promise<{ text: string; audioSeconds?: number; elapsedMs?: number }> {
+    const child = this.child;
+    if (!child) return Promise.reject(new Error("Распознавание речи не запущено"));
+    const id = String(this.nextId++);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new Error("Распознавание речи заняло слишком много времени"));
+        // A stuck worker would block every later message: start afresh.
+        this.stop(new Error("Распознавание речи перезапущено"));
+      }, this.options.requestTimeoutMs ?? 10 * 60_000);
+      this.pending.set(id, { resolve, reject, timer });
+      child.stdin.write(`${JSON.stringify({ id, path: filePath })}\n`);
+    });
+  }
+
+  private stop(reason: Error): void {
+    const child = this.child;
+    this.child = null;
+    this.ready = null;
+    for (const pending of this.pending.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(reason);
+    }
+    this.pending.clear();
+    if (child && child.exitCode === null) child.kill("SIGTERM");
+  }
+
+  private scheduleIdle(): void {
+    this.clearIdle();
+    if (this.pending.size > 0) return;
+    this.idleTimer = setTimeout(() => this.stop(new Error("idle")), this.options.idleMs ?? 10 * 60_000);
+    this.idleTimer.unref?.();
+  }
+
+  private clearIdle(): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+  }
 }
 
-export function _resetCloudflareWhisperHook(): void {
-  runCloudflareWhisper = runCloudflareWhisperRequest;
+export function speechRecognizerOptionsFromEnvironment(cwd = process.cwd()): SpeechRecognizerOptions {
+  const python = process.env.CLAUDY_ASR_PYTHON?.trim() || path.join(cwd, ".venv-asr", "bin", "python");
+  if (path.isAbsolute(python) && !existsSync(python)) {
+    throw new Error("Распознавание речи не установлено: выполни в папке бота npm run setup:asr");
+  }
+  const model = process.env.CLAUDY_ASR_MODEL?.trim() || DEFAULT_ASR_MODEL;
+  const quantization = process.env.CLAUDY_ASR_QUANTIZATION?.trim() || "int8";
+  const language = process.env.CLAUDY_ASR_LANGUAGE?.trim() || (model.includes("multilingual") ? "ru-en" : "");
+  const idleMinutes = Number(process.env.CLAUDY_ASR_IDLE_MINUTES ?? "10");
+  return {
+    command: python,
+    args: [
+      "-I",
+      path.join(cwd, "tools", "asr-worker.py"),
+      "--model",
+      model,
+      "--quantization",
+      quantization,
+      ...(language ? ["--language", language] : []),
+    ],
+    model,
+    idleMs: Number.isFinite(idleMinutes) && idleMinutes > 0 ? idleMinutes * 60_000 : 10 * 60_000,
+  };
+}
+
+let recognizer: SpeechRecognizer | null = null;
+
+export async function transcribeAudio(filePath: string): Promise<TranscriptionResult> {
+  recognizer ??= new SpeechRecognizer(speechRecognizerOptionsFromEnvironment());
+  const result = await recognizer.transcribe(filePath);
+  console.log(JSON.stringify({
+    event: "voice_transcription",
+    backend: result.backend,
+    status: "ok",
+    durationMs: result.durationMs,
+    detail: result.detail,
+  }));
+  return result;
+}
+
+export function shutdownSpeechRecognizer(): void {
+  recognizer?.dispose();
+  recognizer = null;
+}
+
+/** For tests. */
+export function _setSpeechRecognizer(next: SpeechRecognizer | null): void {
+  recognizer?.dispose();
+  recognizer = next;
 }
 
 export function buildVoiceAgentPrompt(transcript: string): string {
@@ -45,208 +242,4 @@ export function buildVoiceAgentPrompt(transcript: string): string {
     "[Расшифровка]",
     transcript,
   ].join("\n");
-}
-
-export async function transcribeAudio(filePath: string): Promise<TranscriptionResult> {
-  if (isCloudflareWhisperConfigured()) {
-    try {
-      const result = await runCloudflareWhisper(filePath);
-      console.log(JSON.stringify({
-        event: "voice_transcription",
-        backend: result.backend,
-        status: "ok",
-        durationMs: result.durationMs,
-      }));
-      return result;
-    } catch (error) {
-      console.warn(JSON.stringify({
-        event: "voice_transcription",
-        backend: "cloudflare-whisper",
-        status: "fallback",
-        error: errorMessage(error).slice(0, 500),
-      }));
-    }
-  }
-
-  const result = await runFasterWhisper(filePath);
-  console.log(JSON.stringify({
-    event: "voice_transcription",
-    backend: result.backend,
-    status: "ok",
-    durationMs: result.durationMs,
-  }));
-  return result;
-}
-
-async function runCloudflareWhisperRequest(filePath: string): Promise<TranscriptionResult> {
-  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
-  const apiToken = process.env.CLOUDFLARE_WORKERS_AI_TOKEN?.trim();
-  if (!accountId || !apiToken) {
-    throw new Error("Cloudflare Workers AI credentials are not configured");
-  }
-
-  const audio = await readFile(filePath);
-  const startedAt = Date.now();
-  const response = await fetch(
-    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${CLOUDFLARE_WHISPER_MODEL}`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${apiToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        audio: audio.toString("base64"),
-        task: "transcribe",
-      }),
-      signal: AbortSignal.timeout(60_000),
-    },
-  );
-
-  const responseBody = await response.text();
-  if (!response.ok) {
-    throw new Error(`Cloudflare Whisper HTTP ${response.status}: ${responseBody.slice(0, 500)}`);
-  }
-
-  const payload = JSON.parse(responseBody) as {
-    success?: unknown;
-    result?: { text?: unknown };
-    errors?: unknown;
-  };
-  const text = payload.result?.text;
-  if (payload.success === false || typeof text !== "string" || !text.trim()) {
-    throw new Error(`Cloudflare Whisper returned no text: ${JSON.stringify(payload.errors ?? []).slice(0, 500)}`);
-  }
-
-  return {
-    text,
-    backend: "cloudflare-whisper",
-    durationMs: Date.now() - startedAt,
-    detail: CLOUDFLARE_WHISPER_MODEL,
-  };
-}
-
-function isCloudflareWhisperConfigured(): boolean {
-  return Boolean(
-    process.env.CLOUDFLARE_ACCOUNT_ID?.trim()
-    && process.env.CLOUDFLARE_WORKERS_AI_TOKEN?.trim(),
-  );
-}
-
-async function runFasterWhisperProcess(filePath: string): Promise<TranscriptionResult> {
-  const python = getFasterWhisperPython();
-  const script = getFasterWhisperScript();
-  if (isPathReference(python) && !existsSync(path.resolve(python))) {
-    throw new Error(`faster-whisper Python не найден: ${python}`);
-  }
-  if (!existsSync(script)) {
-    throw new Error(`faster-whisper helper не найден: ${script}`);
-  }
-
-  const model = process.env.FASTER_WHISPER_MODEL?.trim() || "medium";
-  const computeType = process.env.FASTER_WHISPER_COMPUTE_TYPE?.trim() || "int8";
-  const threads = process.env.FASTER_WHISPER_THREADS?.trim() || "2";
-  const language = process.env.FASTER_WHISPER_LANGUAGE?.trim() || "auto";
-  const modelDir = expandHome(
-    process.env.FASTER_WHISPER_MODEL_DIR?.trim()
-      || path.join(homedir(), ".cache", "claudy-tgbot", "faster-whisper"),
-  );
-  const startedAt = Date.now();
-  const output = await spawnAndCollect(python, [
-    script,
-    filePath,
-    "--model",
-    model,
-    "--compute-type",
-    computeType,
-    "--threads",
-    threads,
-    "--language",
-    language,
-    "--model-dir",
-    modelDir,
-  ]);
-  const payload = JSON.parse(output.stdout.trim()) as {
-    text?: unknown;
-    durationMs?: unknown;
-    model?: unknown;
-    language?: unknown;
-  };
-
-  if (typeof payload.text !== "string") {
-    throw new Error("faster-whisper response did not include a text field");
-  }
-
-  return {
-    text: payload.text,
-    backend: "faster-whisper",
-    durationMs: typeof payload.durationMs === "number" ? payload.durationMs : Date.now() - startedAt,
-    detail: [
-      typeof payload.model === "string" ? payload.model : model,
-      typeof payload.language === "string" ? payload.language : language,
-      computeType,
-    ].join(" / "),
-  };
-}
-
-function spawnAndCollect(command: string, args: string[]): Promise<{ stdout: string }> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { stdio: ["ignore", "pipe", "pipe"] });
-    const stdoutChunks: Buffer[] = [];
-    const stderrChunks: Buffer[] = [];
-    let settled = false;
-
-    const finish = (callback: () => void): void => {
-      if (settled) return;
-      settled = true;
-      callback();
-    };
-
-    child.stdout.on("data", (chunk: Buffer | string) => {
-      stdoutChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    child.stderr.on("data", (chunk: Buffer | string) => {
-      stderrChunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-    });
-    child.once("error", (error) => finish(() => reject(error)));
-    child.once("close", (code, signal) => {
-      finish(() => {
-        const stdout = Buffer.concat(stdoutChunks).toString("utf8");
-        const stderr = Buffer.concat(stderrChunks).toString("utf8").trim();
-        if (code !== 0) {
-          reject(new Error(
-            `faster-whisper failed: ${stderr || (signal ? `signal ${signal}` : `exit code ${code ?? "unknown"}`)}`,
-          ));
-          return;
-        }
-        resolve({ stdout });
-      });
-    });
-  });
-}
-
-function getFasterWhisperPython(): string {
-  return process.env.FASTER_WHISPER_PYTHON?.trim()
-    || (process.platform === "win32" ? "python" : "python3");
-}
-
-function getFasterWhisperScript(): string {
-  const configured = process.env.FASTER_WHISPER_SCRIPT?.trim();
-  return path.resolve(process.cwd(), configured || path.join("tools", "faster-whisper-transcribe.py"));
-}
-
-function isPathReference(value: string): boolean {
-  return path.isAbsolute(value) || value.includes("/") || value.includes("\\");
-}
-
-function expandHome(value: string): string {
-  if (value === "~") return homedir();
-  if (value.startsWith(`~${path.sep}`) || value.startsWith("~/")) {
-    return path.join(homedir(), value.slice(2));
-  }
-  return path.resolve(value);
-}
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
 }

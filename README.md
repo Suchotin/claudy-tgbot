@@ -14,6 +14,7 @@
 
 - ответы Claude в Telegram в реальном времени и живое сообщение с ходом работы;
 - текст, голосовые, фото, документы, альбомы; очередь и добавление сообщения в идущую задачу;
+- **голосовые на русском** распознаёт локальная модель GigaAM v4 (Сбер): точнее Whisper и Parakeet, сама ставит пунктуацию;
 - остановка задачи, восстановление после перезапуска;
 - **сначала план**: Claude исследует и присылает план, вы жмёте ✅ Выполнить / ✏️ Поправить / ❌ Отмена;
 - **↩️ откат изменений**: под ответом список изменённых файлов и кнопка, возвращающая их к состоянию до задачи;
@@ -50,6 +51,12 @@ npm install          # npm 11: скрипты better-sqlite3 и esbuild уже �
 cp .env.example .env
 npm run build
 npm start
+```
+
+Распознавание голосовых (локально, без облака):
+
+```bash
+npm run setup:asr    # Python venv .venv-asr + onnx-asr + модель GigaAM v4 (~250 МБ)
 ```
 
 Минимальный `.env`:
@@ -89,6 +96,7 @@ CLAUDE_AUTOMATION_MODEL=
 CLAUDE_SANDBOX_MODE=workspace-write   # read-only | workspace-write | danger-full-access
 CLAUDE_APPROVAL_POLICY=on-request     # on-request — спрашивать в Telegram, never — отказывать
 CLAUDY_QUICK_MODEL=haiku              # названия диалогов и реакции
+CLAUDY_ASR_MODEL=gigaam-v4-e2e-rnnt   # распознавание голоса; для речи с английскими терминами — gigaam-multilingual-v2-e2e-rnnt
 CLAUDY_TIMEZONE=Europe/Moscow
 MAX_PARALLEL_TASKS=2
 ```

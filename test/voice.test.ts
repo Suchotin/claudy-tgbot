@@ -1,99 +1,99 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import {
-  _resetCloudflareWhisperHook,
-  _resetFasterWhisperHook,
-  _setCloudflareWhisperHook,
-  _setFasterWhisperHook,
   buildVoiceAgentPrompt,
-  transcribeAudio,
+  DEFAULT_ASR_MODEL,
+  SpeechRecognizer,
+  speechRecognizerOptionsFromEnvironment,
 } from "../src/voice.js";
 
+const fakeWorker = path.resolve("test/fixtures/fake-asr-worker.mjs");
+
+function recognizer(overrides: Partial<ConstructorParameters<typeof SpeechRecognizer>[0]> = {}) {
+  return new SpeechRecognizer({ command: process.execPath, args: [fakeWorker], model: "fake", ...overrides });
+}
+
 describe("voice transcription", () => {
-  const originalAccountId = process.env.CLOUDFLARE_ACCOUNT_ID;
-  const originalApiToken = process.env.CLOUDFLARE_WORKERS_AI_TOKEN;
+  const envKeys = ["CLAUDY_ASR_PYTHON", "CLAUDY_ASR_MODEL", "CLAUDY_ASR_LANGUAGE", "CLAUDY_ASR_QUANTIZATION"] as const;
+  const saved = new Map<string, string | undefined>();
+
+  beforeEach(() => {
+    for (const key of envKeys) saved.set(key, process.env[key]);
+  });
 
   afterEach(() => {
-    _resetCloudflareWhisperHook();
-    _resetFasterWhisperHook();
-    restoreEnvironment("CLOUDFLARE_ACCOUNT_ID", originalAccountId);
-    restoreEnvironment("CLOUDFLARE_WORKERS_AI_TOKEN", originalApiToken);
+    for (const key of envKeys) {
+      const value = saved.get(key);
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
   });
 
-  it("uses local faster-whisper when Cloudflare is not configured", async () => {
-    delete process.env.CLOUDFLARE_ACCOUNT_ID;
-    delete process.env.CLOUDFLARE_WORKERS_AI_TOKEN;
-    _setFasterWhisperHook(async () => ({
-      text: "локальная расшифровка",
-      backend: "faster-whisper",
-      durationMs: 25,
-      detail: "medium / ru / int8",
-    }));
+  it("keeps one worker with the model loaded across messages", async () => {
+    const speech = recognizer();
+    try {
+      const first = await speech.transcribe("/tmp/one.oga");
+      const second = await speech.transcribe("/tmp/two.oga");
 
-    await expect(transcribeAudio("/tmp/voice.ogg")).resolves.toMatchObject({
-      text: "локальная расшифровка",
-      backend: "faster-whisper",
-      detail: "medium / ru / int8",
-    });
+      expect(first).toMatchObject({ backend: "onnx-asr", detail: "fake / 1.5 с аудио" });
+      expect(first.text.endsWith(":/tmp/one.oga")).toBe(true);
+      expect(first.text.split(":")[0]).toBe(second.text.split(":")[0]);
+    } finally {
+      speech.dispose();
+    }
   });
 
-  it("uses Cloudflare Whisper when it is configured", async () => {
-    process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-    process.env.CLOUDFLARE_WORKERS_AI_TOKEN = "workers-ai-token";
-    _setCloudflareWhisperHook(async () => ({
-      text: "облачная расшифровка",
-      backend: "cloudflare-whisper",
-      durationMs: 15,
-      detail: "whisper-large-v3-turbo / ru",
-    }));
-    _setFasterWhisperHook(async () => {
-      throw new Error("local fallback must not run");
-    });
-
-    await expect(transcribeAudio("/tmp/voice.ogg")).resolves.toMatchObject({
-      text: "облачная расшифровка",
-      backend: "cloudflare-whisper",
-    });
+  it("reports recognition errors and restarts after a crash", async () => {
+    const speech = recognizer();
+    try {
+      await expect(speech.transcribe("/tmp/broken.oga")).rejects.toThrow("Не удалось распознать речь: LibsndfileError");
+      const before = (await speech.transcribe("/tmp/ok.oga")).text.split(":")[0];
+      await expect(speech.transcribe("/tmp/crash.oga")).rejects.toThrow("код 3");
+      const after = (await speech.transcribe("/tmp/ok.oga")).text.split(":")[0];
+      expect(after).not.toBe(before);
+    } finally {
+      speech.dispose();
+    }
   });
 
-  it("falls back to local faster-whisper when Cloudflare fails", async () => {
-    process.env.CLOUDFLARE_ACCOUNT_ID = "account-id";
-    process.env.CLOUDFLARE_WORKERS_AI_TOKEN = "workers-ai-token";
-    _setCloudflareWhisperHook(async () => {
-      throw new Error("Cloudflare rate limit");
-    });
-    _setFasterWhisperHook(async () => ({
-      text: "резервная расшифровка",
-      backend: "faster-whisper",
-      durationMs: 25,
-    }));
-
-    await expect(transcribeAudio("/tmp/voice.ogg")).resolves.toMatchObject({
-      text: "резервная расшифровка",
-      backend: "faster-whisper",
-    });
+  it("gives up on a stuck request and stops the worker when idle", async () => {
+    const speech = recognizer({ requestTimeoutMs: 200, idleMs: 100 });
+    try {
+      await expect(speech.transcribe("/tmp/stuck.oga")).rejects.toThrow("слишком много времени");
+      await speech.transcribe("/tmp/ok.oga");
+      expect(speech.isRunning()).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      expect(speech.isRunning()).toBe(false);
+    } finally {
+      speech.dispose();
+    }
   });
 
-  it("reports local recognition failures", async () => {
-    delete process.env.CLOUDFLARE_ACCOUNT_ID;
-    delete process.env.CLOUDFLARE_WORKERS_AI_TOKEN;
-    _setFasterWhisperHook(async () => {
-      throw new Error("whisper unavailable");
-    });
+  it("defaults to GigaAM and adds a language for multilingual models", () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), "claudy-asr-"));
+    try {
+      process.env.CLAUDY_ASR_PYTHON = "python3";
+      delete process.env.CLAUDY_ASR_MODEL;
+      delete process.env.CLAUDY_ASR_LANGUAGE;
+      expect(speechRecognizerOptionsFromEnvironment(root)).toMatchObject({
+        command: "python3",
+        model: DEFAULT_ASR_MODEL,
+        args: ["-I", path.join(root, "tools", "asr-worker.py"), "--model", "gigaam-v4-e2e-rnnt", "--quantization", "int8"],
+      });
 
-    await expect(transcribeAudio("/tmp/voice.ogg")).rejects.toThrow(
-      "whisper unavailable",
-    );
+      process.env.CLAUDY_ASR_MODEL = "gigaam-multilingual-v2-e2e-rnnt";
+      expect(speechRecognizerOptionsFromEnvironment(root).args.slice(-2)).toEqual(["--language", "ru-en"]);
+
+      delete process.env.CLAUDY_ASR_PYTHON;
+      expect(() => speechRecognizerOptionsFromEnvironment(root)).toThrow("npm run setup:asr");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
-  it("marks speech recognition text as fallible context", () => {
-    const prompt = buildVoiceAgentPrompt("Radal Zayn");
-
-    expect(prompt).toContain("автоматическим распознаванием речи");
-    expect(prompt).toContain("коротко переспроси пользователя");
-    expect(prompt).toContain("Radal Zayn");
+  it("frames the transcript as possibly imperfect speech recognition", () => {
+    expect(buildVoiceAgentPrompt("привет")).toContain("[Расшифровка]\nпривет");
   });
 });
-
-function restoreEnvironment(name: string, value: string | undefined): void {
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
-}
