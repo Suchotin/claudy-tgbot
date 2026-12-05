@@ -171,6 +171,6 @@ function formatDate(date: Date): string {
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    timeZone: process.env.CODY_TIMEZONE?.trim() || "Europe/Moscow",
+    timeZone: process.env.CLAUDY_TIMEZONE?.trim() || "Europe/Moscow",
   }).format(date);
 }

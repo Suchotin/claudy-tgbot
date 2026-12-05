@@ -30,11 +30,11 @@ export function sanitizeFilename(name: string): string {
 }
 
 export function inboxPath(workspace: string, turnId: string): string {
-  return path.join(workspace, ".cody-tgbot", "inbox", turnId);
+  return path.join(workspace, ".claudy-tgbot", "inbox", turnId);
 }
 
 export function outboxPath(workspace: string, turnId: string): string {
-  return path.join(workspace, ".cody-tgbot", "turns", turnId, "out");
+  return path.join(workspace, ".claudy-tgbot", "turns", turnId, "out");
 }
 
 export async function stageFile(
@@ -83,7 +83,7 @@ export async function stagePersistentUpload(
   const safeName = sanitizeFilename(originalName);
   const storedName = `${randomUUID().slice(0, 8)}-${safeName}`;
   const category = sanitizeFilename(options.category).replace(/\.+/gu, "") || "files";
-  const dir = path.join(options.workspace, ".cody-tgbot", "uploads", category);
+  const dir = path.join(options.workspace, ".claudy-tgbot", "uploads", category);
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const localPath = path.join(dir, storedName);
   if (typeof source === "string") await copyFile(source, localPath);

@@ -12,8 +12,8 @@ import {
   type StagedFile,
 } from "./attachments.js";
 import { ensureOutDir } from "./artifacts.js";
-import type { CodexPromptInput } from "./codex-session.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudePromptInput } from "./claude-session.js";
+import type { ClaudyConfig } from "./config.js";
 import { friendlyErrorText } from "./error-messages.js";
 import { escapeHTML, PREMIUM_EMOJI, renderPremiumEmoji } from "./format.js";
 import { MediaGroupController } from "./media-groups.js";
@@ -26,6 +26,7 @@ import {
   sendTextMessage,
 } from "./telegram-api.js";
 import { withTelegramMessageContext } from "./telegram-message-context.js";
+import { parseSlashText } from "./quick-commands.js";
 import {
   extractTelegramMessageContent,
   renderTelegramRichContent,
@@ -34,7 +35,7 @@ import { buildVoiceAgentPrompt, transcribeAudio } from "./voice.js";
 
 export function registerTelegramInputRoutes(
   bot: Bot<Context>,
-  config: CodyConfig,
+  config: ClaudyConfig,
   tasks: TaskController,
 ): MediaGroupController {
   const mediaGroups = new MediaGroupController(bot, config, tasks);
@@ -60,7 +61,8 @@ export function registerTelegramInputRoutes(
     if (!contextSession) return;
     const content = extractTelegramMessageContent(ctx.message);
     const userText = content.plainText.trim();
-    if (!userText || userText.startsWith("/")) return;
+    // Commands are handled earlier; a message that merely starts with a path is a normal prompt.
+    if (!userText || parseSlashText(userText)) return;
     maybeReactToMessage(ctx, userText);
     const { contextKey, session } = contextSession;
     const richText = renderTelegramRichContent(content);
@@ -314,7 +316,7 @@ export function registerTelegramInputRoutes(
     const caption = content.plainText.trim();
     const originalName = ctx.message.video?.file_name
       ?? `video-${ctx.message.message_id}.mp4`;
-    const prepared = (async (): Promise<CodexPromptInput | undefined> => {
+    const prepared = (async (): Promise<ClaudePromptInput | undefined> => {
       let tempFilePath: string | undefined;
       try {
         await ctx.api.sendChatAction(chatId, "typing").catch(() => {});
@@ -334,7 +336,7 @@ export function registerTelegramInputRoutes(
         await safeReply(ctx, `${renderPremiumEmoji(PREMIUM_EMOJI.received, "😊")} <b>Получил:</b> <code>${escapeHTML(stagedFile.safeName)}</code>`, {
           fallbackText: `Получил: ${stagedFile.safeName}`,
         });
-        const promptInput: CodexPromptInput = {
+        const promptInput: ClaudePromptInput = {
           stagedFileInstructions: buildFileInstructions([stagedFile], outDir),
         };
         const richCaption = renderTelegramRichContent(content);
@@ -382,7 +384,7 @@ export function registerTelegramInputRoutes(
     const content = extractTelegramMessageContent(ctx.message);
     const caption = content.plainText.trim();
     const originalName = audio.file_name ?? audio.title ?? `audio-${ctx.message.message_id}.mp3`;
-    const prepared = (async (): Promise<CodexPromptInput | undefined> => {
+    const prepared = (async (): Promise<ClaudePromptInput | undefined> => {
       let tempFilePath: string | undefined;
       try {
         await ctx.api.sendChatAction(chatId, "typing").catch(() => {});
@@ -402,7 +404,7 @@ export function registerTelegramInputRoutes(
         await safeReply(ctx, `${renderPremiumEmoji(PREMIUM_EMOJI.received, "😊")} <b>Получил:</b> <code>${escapeHTML(stagedFile.safeName)}</code>`, {
           fallbackText: `Получил: ${stagedFile.safeName}`,
         });
-        const promptInput: CodexPromptInput = {
+        const promptInput: ClaudePromptInput = {
           stagedFileInstructions: buildFileInstructions([stagedFile], outDir),
         };
         const richCaption = renderTelegramRichContent(content);
@@ -499,7 +501,7 @@ export function registerTelegramInputRoutes(
     await ctx.api.sendChatAction(chatId, "typing").catch(() => {});
     const outDir = outboxPath(workspace, turnId);
     await ensureOutDir(outDir);
-    const promptInput: CodexPromptInput = {
+    const promptInput: ClaudePromptInput = {
       stagedFileInstructions: buildFileInstructions([stagedFile], outDir),
     };
     const content = extractTelegramMessageContent(ctx.message);

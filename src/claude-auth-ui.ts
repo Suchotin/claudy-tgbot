@@ -5,12 +5,12 @@ import path from "node:path";
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import {
-  type CodexAccount,
-  type CodexAuthService,
-  type CodexAuthState,
-  type CodexLoginCompletion,
-} from "./codex-auth.js";
-import type { CodyConfig } from "./config.js";
+  type ClaudeAccount,
+  type ClaudeAuthService,
+  type ClaudeAuthState,
+  type ClaudeLoginCompletion,
+} from "./claude-auth.js";
+import type { ClaudyConfig } from "./config.js";
 import { escapeHTML } from "./format.js";
 import { safeEditMessage, safeReply } from "./telegram-api.js";
 
@@ -34,21 +34,21 @@ export interface AccountView {
   keyboard: InlineKeyboard;
 }
 
-export class CodexAuthUi {
+export class ClaudeAuthUi {
   private readonly journalPath: string;
   private pending: PendingLoginMessage | null = null;
   private readonly unsubscribeLogin: () => void;
 
   constructor(private readonly options: {
     bot: Bot<Context>;
-    config: CodyConfig;
-    auth: CodexAuthService;
+    config: ClaudyConfig;
+    auth: ClaudeAuthService;
     showTextScreen: ShowTextScreen;
     isBusy: () => boolean;
   }) {
     this.journalPath = path.join(
       options.config.workspace,
-      ".cody-tgbot",
+      ".claudy-tgbot",
       "runtime",
       "auth-login.json",
     );
@@ -170,7 +170,7 @@ export class CodexAuthUi {
     return true;
   }
 
-  private async handleLoginCompletion(completion: CodexLoginCompletion): Promise<void> {
+  private async handleLoginCompletion(completion: ClaudeLoginCompletion): Promise<void> {
     const pending = this.pending ?? await this.readJournal();
     if (!pending || (completion.loginId && completion.loginId !== pending.loginId)) return;
     this.pending = null;
@@ -235,7 +235,7 @@ export class CodexAuthUi {
   }
 }
 
-export function renderAccountView(state: CodexAuthState, isOwner: boolean): AccountView {
+export function renderAccountView(state: ClaudeAuthState, isOwner: boolean): AccountView {
   if (!state.ready) {
     const description = isOwner
       ? "Claude Code на сервере не авторизован. Выполни на сервере команду claude auth login (или задай ANTHROPIC_API_KEY), затем нажми «Проверить»"
@@ -324,7 +324,7 @@ function renderAccountError(error: unknown, isOwner: boolean): AccountView {
   };
 }
 
-function accountDetails(account: CodexAccount, managedByApiKey: boolean): string[] {
+function accountDetails(account: ClaudeAccount, managedByApiKey: boolean): string[] {
   if (managedByApiKey || account.type === "apiKey") {
     return ["Anthropic API", "Авторизация управляется ключом ANTHROPIC_API_KEY на сервере"];
   }

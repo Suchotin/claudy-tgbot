@@ -1,10 +1,10 @@
-import type { CodexPromptInput } from "./codex-session.js";
-import { runSparkPrompt } from "./spark.js";
+import type { ClaudePromptInput } from "./claude-session.js";
+import { runQuickPrompt } from "./quick-model.js";
 
 const TITLE_TIMEOUT_MS = 20_000;
 const MAX_SOURCE_LENGTH = 1_500;
 
-export function dialogTitleSource(input: CodexPromptInput): string | undefined {
+export function dialogTitleSource(input: ClaudePromptInput): string | undefined {
   const raw = typeof input === "string" ? input : input.text;
   if (!raw?.trim()) return undefined;
 
@@ -37,7 +37,7 @@ export async function generateDialogTitle(source: string): Promise<string | null
     "</message>",
   ].join("\n");
 
-  const output = await runSparkPrompt(prompt, { timeoutMs: TITLE_TIMEOUT_MS });
+  const output = await runQuickPrompt(prompt, { timeoutMs: TITLE_TIMEOUT_MS });
   return normalizeGeneratedTitle(output);
 }
 

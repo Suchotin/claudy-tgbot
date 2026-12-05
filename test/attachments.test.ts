@@ -45,7 +45,7 @@ describe("sanitizeFilename", () => {
 });
 
 describe("stageFile", () => {
-  const testDir = path.join(tmpdir(), `cody-tgbot-test-${randomUUID()}`);
+  const testDir = path.join(tmpdir(), `claudy-tgbot-test-${randomUUID()}`);
 
   afterEach(async () => {
     await rm(testDir, { recursive: true, force: true }).catch(() => {});
@@ -96,7 +96,7 @@ describe("stageFile", () => {
 });
 
 describe("stagePersistentUpload", () => {
-  const testDir = path.join(tmpdir(), `cody-tgbot-persistent-${randomUUID()}`);
+  const testDir = path.join(tmpdir(), `claudy-tgbot-persistent-${randomUUID()}`);
 
   afterEach(async () => {
     await rm(testDir, { recursive: true, force: true }).catch(() => {});
@@ -111,7 +111,7 @@ describe("stagePersistentUpload", () => {
     );
 
     expect(result.safeName).toBe("clip.mp4");
-    expect(result.localPath).toContain(path.join(".cody-tgbot", "uploads", "videos"));
+    expect(result.localPath).toContain(path.join(".claudy-tgbot", "uploads", "videos"));
     expect(result.localPath).toMatch(/[a-f0-9]{8}-clip\.mp4$/u);
     expect(await readFile(result.localPath, "utf8")).toBe("video-data");
   });
@@ -131,26 +131,26 @@ describe("buildFileInstructions", () => {
       {
         originalName: "log.txt",
         safeName: "log.txt",
-        localPath: "/workspace/.cody-tgbot/inbox/t1/log.txt",
+        localPath: "/workspace/.claudy-tgbot/inbox/t1/log.txt",
         mimeType: "text/plain",
         sizeBytes: 1234,
       },
     ];
 
-    const result = buildFileInstructions(files, "/workspace/.cody-tgbot/turns/t1/out");
+    const result = buildFileInstructions(files, "/workspace/.claudy-tgbot/turns/t1/out");
 
     expect(result).toContain("log.txt");
     expect(result).toContain("text/plain");
-    expect(result).toContain("/workspace/.cody-tgbot/turns/t1/out");
+    expect(result).toContain("/workspace/.claudy-tgbot/turns/t1/out");
     expect(result).toContain("staged on disk");
   });
 });
 
 describe("buildOutputInstructions", () => {
   it("builds a generic output directory instruction", () => {
-    const result = buildOutputInstructions("/workspace/.cody-tgbot/turns/t2/out");
+    const result = buildOutputInstructions("/workspace/.claudy-tgbot/turns/t2/out");
 
-    expect(result).toContain("Write any output files to: /workspace/.cody-tgbot/turns/t2/out");
+    expect(result).toContain("Write any output files to: /workspace/.claudy-tgbot/turns/t2/out");
     expect(result).toContain("Telegram bot will send files");
     expect(result).toContain("text files as UTF-8");
   });
@@ -158,14 +158,14 @@ describe("buildOutputInstructions", () => {
 
 describe("inboxPath / outboxPath", () => {
   it("returns deterministic paths", () => {
-    expect(inboxPath("/workspace", "turn-1")).toBe(path.join("/workspace", ".cody-tgbot", "inbox", "turn-1"));
-    expect(outboxPath("/workspace", "turn-1")).toBe(path.join("/workspace", ".cody-tgbot", "turns", "turn-1", "out"));
+    expect(inboxPath("/workspace", "turn-1")).toBe(path.join("/workspace", ".claudy-tgbot", "inbox", "turn-1"));
+    expect(outboxPath("/workspace", "turn-1")).toBe(path.join("/workspace", ".claudy-tgbot", "turns", "turn-1", "out"));
   });
 });
 
 describe("cleanupInbox", () => {
   it("removes the inbox directory without throwing", async () => {
-    const dir = path.join(tmpdir(), `cody-tgbot-cleanup-${randomUUID()}`);
+    const dir = path.join(tmpdir(), `claudy-tgbot-cleanup-${randomUUID()}`);
     const inDir = inboxPath(dir, "turn-clean");
 
     mkdirSync(inDir, { recursive: true });
@@ -177,7 +177,7 @@ describe("cleanupInbox", () => {
   });
 
   it("does not throw when the directory does not exist", async () => {
-    const dir = path.join(tmpdir(), `cody-tgbot-missing-${randomUUID()}`);
+    const dir = path.join(tmpdir(), `claudy-tgbot-missing-${randomUUID()}`);
 
     await expect(cleanupInbox(dir, "turn-x")).resolves.toBeUndefined();
   });

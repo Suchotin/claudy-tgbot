@@ -1,5 +1,5 @@
 import { escapeHTML, PREMIUM_EMOJI, renderPremiumEmoji } from "./format.js";
-import type { CodexPromptInput } from "./codex-session.js";
+import type { ClaudePromptInput } from "./claude-session.js";
 
 export function renderQueueMessage(
   displayText: string,
@@ -16,7 +16,7 @@ export function renderQueueMessage(
   };
 }
 
-export function promptTextForQueue(input: CodexPromptInput): string {
+export function promptTextForQueue(input: ClaudePromptInput): string {
   if (typeof input === "string") return input;
   return input.text?.trim() || (input.imagePaths?.length ? "Фотография" : "Файл");
 }

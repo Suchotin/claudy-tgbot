@@ -11,7 +11,7 @@ describe("cleanupOrphanedAttachments", () => {
   let root: string;
 
   beforeEach(async () => {
-    base = await mkdtemp(path.join(os.tmpdir(), "cody-runtime-cleanup-"));
+    base = await mkdtemp(path.join(os.tmpdir(), "claudy-runtime-cleanup-"));
     root = path.join(base, "workspace");
   });
 
@@ -21,7 +21,7 @@ describe("cleanupOrphanedAttachments", () => {
 
   it("keeps active attachments and removes old unreferenced files", async () => {
     const temp = path.join(base, "tmp");
-    const inbox = path.join(root, ".cody-tgbot", "inbox");
+    const inbox = path.join(root, ".claudy-tgbot", "inbox");
     const active = path.join(inbox, "active");
     const orphan = path.join(inbox, "orphan");
     const recent = path.join(inbox, "recent");
@@ -32,7 +32,7 @@ describe("cleanupOrphanedAttachments", () => {
     await writeFile(path.join(active, "photo.webp"), "active");
     await writeFile(path.join(orphan, "photo.webp"), "orphan");
     await writeFile(path.join(recent, "photo.webp"), "recent");
-    const orphanTemp = path.join(temp, "cody-tgbot-file-old.bin");
+    const orphanTemp = path.join(temp, "claudy-tgbot-file-old.bin");
     await writeFile(orphanTemp, "orphan");
     const old = new Date("2026-08-01T00:00:00Z");
     const elevenHoursOld = new Date("2026-08-06T13:00:00Z");
@@ -50,7 +50,7 @@ describe("cleanupOrphanedAttachments", () => {
   });
 
   it("removes old completed turns and keeps active ones", async () => {
-    const turns = path.join(root, ".cody-tgbot", "turns");
+    const turns = path.join(root, ".claudy-tgbot", "turns");
     const active = path.join(turns, "active-turn");
     const completed = path.join(turns, "completed-turn");
     const automation = path.join(turns, "execution-automation");
@@ -75,7 +75,7 @@ describe("cleanupOrphanedAttachments", () => {
   });
 
   it("only removes cleanup paths owned by the runtime", async () => {
-    const owned = path.join(root, ".cody-tgbot", "inbox", "owned");
+    const owned = path.join(root, ".claudy-tgbot", "inbox", "owned");
     const outside = path.join(base, "outside");
     await mkdir(owned, { recursive: true });
     await mkdir(outside, { recursive: true });

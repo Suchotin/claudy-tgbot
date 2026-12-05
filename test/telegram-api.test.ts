@@ -41,6 +41,6 @@ describe("downloadTelegramFile", () => {
 
 async function temporaryDownloads(): Promise<string[]> {
   return (await readdir(tmpdir()))
-    .filter((name) => name.startsWith("cody-tgbot-file-"))
+    .filter((name) => name.startsWith("claudy-tgbot-file-"))
     .sort();
 }

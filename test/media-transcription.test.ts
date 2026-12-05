@@ -9,7 +9,7 @@ describe("MediaTranscriptionRuntime", () => {
   let auditPath: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-media-transcription-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-media-transcription-test-"));
     auditPath = path.join(root, "audit", "calls.jsonl");
   });
 
@@ -45,7 +45,7 @@ describe("MediaTranscriptionRuntime", () => {
   });
 
   it("rejects files outside approved roots", async () => {
-    const outside = await mkdtemp(path.join(os.tmpdir(), "cody-media-outside-"));
+    const outside = await mkdtemp(path.join(os.tmpdir(), "claudy-media-outside-"));
     const source = path.join(outside, "clip.mp4");
     await writeFile(source, "video-data");
     const runtime = new MediaTranscriptionRuntime({

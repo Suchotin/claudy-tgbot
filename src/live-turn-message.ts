@@ -51,7 +51,7 @@ export class LiveTurnMessage {
     this.status = options.initialStatus ?? "accepted";
     this.abortKeyboard = new InlineKeyboard().text(
       { text: "Остановить", style: "danger" },
-      `codex_abort:${options.contextKey}`,
+      `claude_abort:${options.contextKey}`,
     );
   }
 

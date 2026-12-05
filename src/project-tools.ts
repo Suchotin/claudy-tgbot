@@ -9,10 +9,6 @@ import {
   type ProjectMemoryResult,
 } from "./project-store.js";
 
-export interface ProjectAvatarScheduler {
-  schedule(projectId: string): void;
-}
-
 const MAX_MEMORY_FAILURES_PER_TURN = 3;
 
 export const PROJECT_DEVELOPER_INSTRUCTIONS = [
@@ -20,7 +16,6 @@ export const PROJECT_DEVELOPER_INSTRUCTIONS = [
   "- Если в текущем ходе создан новый постоянный продукт со своей рабочей папкой и предполагается, что к нему ещё вернутся, перед финальным ответом зарегистрируй его через project(action=create).",
   "- Не регистрируй идеи, исследования, временные файлы, тестовые песочницы и одноразовые скрипты.",
   "- Если продукт уже зарегистрирован, create безопасно вернёт существующую карточку без дубля.",
-  "- При create передай avatar_brief: одно короткое визуальное объяснение, что Клоди мог бы физически делать в мире этого продукта. Не пиши художественный промпт — сюжет придумает отдельная модель.",
   "- project_memory хранит только устойчивые продуктовые решения, ограничения и договорённости. Не сохраняй туда ход задачи, логи, выполненную работу и временные TODO.",
 ].join("\n");
 
@@ -47,10 +42,6 @@ export const PROJECT_DYNAMIC_TOOLS: DynamicToolSpec[] = [
         workspace: { type: "string", description: "Абсолютный путь существующей рабочей папки." },
         services: { type: "array", items: { type: "string" } },
         urls: { type: "array", items: { type: "string" } },
-        avatar_brief: {
-          type: "string",
-          description: "Короткая визуальная суть продукта для автоматической аватарки Клоди.",
-        },
       },
       required: ["action", "id"],
       additionalProperties: false,
@@ -98,7 +89,6 @@ export class ProjectToolRuntime {
 
   constructor(
     private readonly store: ProjectStore,
-    private readonly avatarScheduler?: ProjectAvatarScheduler,
   ) {}
 
   async handle(params: DynamicToolCallParams): Promise<DynamicToolCallResult> {
@@ -135,9 +125,7 @@ export class ProjectToolRuntime {
           workspace,
           services: readStringArray(args, "services"),
           urls: readStringArray(args, "urls"),
-          avatarBrief: readString(args, "avatar_brief"),
         });
-        if (result.created) this.avatarScheduler?.schedule(result.project.id);
         return toolResult(true, {
           success: true,
           done: true,

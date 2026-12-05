@@ -19,7 +19,7 @@ describe("dialog titles", () => {
     expect(provisionalDialogTitle("сделай меню диалогов для телеграма")).toBe("Сделай меню диалогов");
   });
 
-  it("accepts only a clean two or three word Spark response", () => {
+  it("accepts only a clean two or three word quick-model response", () => {
     expect(normalizeGeneratedTitle("Меню диалогов Клоди\n")).toBe("Меню диалогов Клоди");
     expect(normalizeGeneratedTitle("Вот название: Меню диалогов Клоди")).toBeNull();
     expect(normalizeGeneratedTitle("Диалоги")).toBeNull();

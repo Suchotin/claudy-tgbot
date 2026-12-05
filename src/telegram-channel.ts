@@ -178,7 +178,7 @@ export async function readPublicTelegramChannel(options: {
       headers: {
         Accept: "text/html,application/xhtml+xml",
         "Accept-Language": "ru,en;q=0.8",
-        "User-Agent": "cody-tgbot/0.1 (+https://github.com/tumanov-git/cody-tgbot)",
+        "User-Agent": "claudy-tgbot/0.1 (+https://github.com/tumanov-git/claudy-tgbot)",
       },
       redirect: "follow",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),

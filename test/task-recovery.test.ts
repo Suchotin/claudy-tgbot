@@ -4,8 +4,8 @@ import path from "node:path";
 
 import type { Bot, Context } from "grammy";
 
-import type { CodexPromptInput, CodexSessionCallbacks, CodexSessionService } from "../src/codex-session.js";
-import type { CodyConfig } from "../src/config.js";
+import type { ClaudePromptInput, ClaudeSessionCallbacks, ClaudeSessionService } from "../src/claude-session.js";
+import type { ClaudyConfig } from "../src/config.js";
 import { RuntimeJobStore, type RuntimeJob } from "../src/runtime-jobs.js";
 import type { SessionRegistry } from "../src/session-registry.js";
 import { TaskController } from "../src/task-controller.js";
@@ -14,7 +14,7 @@ describe("TaskController restart recovery", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-task-recovery-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-task-recovery-"));
   });
 
   afterEach(async () => {
@@ -27,7 +27,7 @@ describe("TaskController restart recovery", () => {
     await mkdir(path.dirname(job.userInput.imagePaths[0]!), { recursive: true });
     await writeFile(job.userInput.imagePaths[0]!, "photo");
     await store.put(job);
-    const prompt = vi.fn(async (input: CodexPromptInput, callbacks: CodexSessionCallbacks) => {
+    const prompt = vi.fn(async (input: ClaudePromptInput, callbacks: ClaudeSessionCallbacks) => {
       callbacks.onAgentMessageComplete?.("final-1", "Готово после рестарта", "final_answer");
       callbacks.onAgentEnd("completed");
       expect(input).toMatchObject({ imagePaths: job.userInput.imagePaths });
@@ -39,7 +39,7 @@ describe("TaskController restart recovery", () => {
       hasActiveThread: () => true,
       ensureThreadId: async () => "thread-1",
       prompt,
-    } as unknown as CodexSessionService;
+    } as unknown as ClaudeSessionService;
     const registry = {
       getOrCreate: vi.fn().mockResolvedValue(session),
       get: vi.fn().mockReturnValue(session),
@@ -79,7 +79,7 @@ describe("TaskController restart recovery", () => {
   });
 });
 
-function config(root: string): CodyConfig {
+function config(root: string): ClaudyConfig {
   return {
     telegramBotToken: "token",
     telegramApiRoot: "https://api.telegram.org",
@@ -89,14 +89,14 @@ function config(root: string): CodyConfig {
     workspace: root,
     approvedDirectories: [root],
     maxFileSize: 20 * 1024 * 1024,
-    codexSandboxMode: "workspace-write",
-    codexApprovalPolicy: "never",
-    maxParallelCodexTasks: 2,
+    claudeSandboxMode: "workspace-write",
+    claudeApprovalPolicy: "never",
+    maxParallelClaudeTasks: 2,
   };
 }
 
-function runningJob(root: string): RuntimeJob & { userInput: Exclude<CodexPromptInput, string> } {
-  const attachmentDirectory = path.join(root, ".cody-tgbot", "inbox", "turn-1");
+function runningJob(root: string): RuntimeJob & { userInput: Exclude<ClaudePromptInput, string> } {
+  const attachmentDirectory = path.join(root, ".claudy-tgbot", "inbox", "turn-1");
   return {
     id: "task-11111111-1111-4111-8111-111111111111",
     status: "running",
@@ -112,7 +112,7 @@ function runningJob(root: string): RuntimeJob & { userInput: Exclude<CodexPrompt
     updateId: 100,
     privateChat: true,
     turnId: "turn-1",
-    outDir: path.join(root, ".cody-tgbot", "turns", "turn-1", "out"),
+    outDir: path.join(root, ".claudy-tgbot", "turns", "turn-1", "out"),
     resumeThreadId: "thread-1",
     liveMessageId: 777,
     startedAt: new Date().toISOString(),

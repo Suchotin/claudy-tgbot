@@ -1,5 +1,5 @@
 // Claude Agent SDK session. The module and type names keep the historical
-// "Codex" prefix so the Telegram layer and upstream merges stay untouched.
+// "Claude" prefix so the Telegram layer and upstream merges stay untouched.
 import { randomUUID } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
@@ -10,6 +10,7 @@ import {
   type CanUseTool,
   type EffortLevel,
   type Options,
+  type PermissionMode,
   type PermissionResult,
   type Query,
   type SDKMessage,
@@ -17,27 +18,29 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 
 import {
-  createCodyToolServer,
-  isCodyToolName,
-  stripCodyToolPrefix,
+  createClaudyToolServer,
+  isClaudyToolName,
+  stripClaudyToolPrefix,
   type DynamicToolHandler,
   type DynamicToolSpec,
 } from "./agent-tools.js";
 import { baseQueryOptions, InputQueue, userMessage } from "./claude-runtime.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudyConfig } from "./config.js";
 import {
-  defaultCodexPreferences,
-  type CodexPreferences,
-} from "./codex-preferences.js";
+  defaultClaudePreferences,
+  type ClaudePreferences,
+} from "./claude-preferences.js";
 import { requireWithinAnyDirectory } from "./security.js";
 
-export interface CodexSessionCallbacks {
+export interface ClaudeSessionCallbacks {
   onTextDelta: (delta: string) => void;
   onToolStart: (toolName: string, toolCallId: string) => void;
   onToolEnd: (toolCallId: string, isError: boolean) => void;
-  onAgentEnd: (status: CodexTurnCompletionStatus) => void;
+  onAgentEnd: (status: ClaudeTurnCompletionStatus) => void;
   onRequestUserInput?: (params: Record<string, unknown>) => Promise<unknown>;
   onRequestApproval?: (method: string, params: Record<string, unknown>) => Promise<unknown>;
+  /** Plan mode: Claude finished planning and waits for the user's decision. */
+  onRequestPlanApproval?: (plan: string) => Promise<PlanDecision>;
   onSubagentCount?: (count: number) => void;
   onAgentMessageDelta?: (
     messageId: string,
@@ -49,15 +52,29 @@ export interface CodexSessionCallbacks {
 }
 
 export type AgentMessagePhase = "commentary" | "final_answer" | null;
-type CodexTurnCompletionStatus = "completed" | "interrupted";
 
-export interface CodexSessionInfo {
+export interface PlanDecision {
+  decision: "approve" | "revise" | "cancel";
+  feedback?: string;
+}
+
+/** What the last finished task changed, for the «↩️ Откатить» button. */
+export interface TurnChanges {
+  threadId: string;
+  workspace: string;
+  /** UUID of the task's first user message: the checkpoint to rewind to. */
+  messageId: string;
+  changedFiles: string[];
+}
+type ClaudeTurnCompletionStatus = "completed" | "interrupted";
+
+export interface ClaudeSessionInfo {
   threadId: string | null;
   workspace: string;
   pendingInitialContext?: string;
 }
 
-interface CodexTokenUsageBreakdown {
+interface ClaudeTokenUsageBreakdown {
   totalTokens: number;
   inputTokens: number;
   cachedInputTokens: number;
@@ -65,17 +82,17 @@ interface CodexTokenUsageBreakdown {
   reasoningOutputTokens: number;
 }
 
-export interface CodexThreadTokenUsage {
-  total: CodexTokenUsageBreakdown;
-  last: CodexTokenUsageBreakdown;
+export interface ClaudeThreadTokenUsage {
+  total: ClaudeTokenUsageBreakdown;
+  last: ClaudeTokenUsageBreakdown;
   modelContextWindow: number | null;
 }
 
-export interface CodexSessionStatus {
+export interface ClaudeSessionStatus {
   model?: string;
   serviceTier?: string | null;
   reasoningEffort?: string | null;
-  tokenUsage?: CodexThreadTokenUsage;
+  tokenUsage?: ClaudeThreadTokenUsage;
 }
 
 export interface CreateOptions {
@@ -86,15 +103,19 @@ export interface CreateOptions {
   dynamicTools?: DynamicToolSpec[];
   dynamicToolHandler?: DynamicToolHandler;
   developerInstructions?: string;
-  preferences?: CodexPreferences;
+  preferences?: ClaudePreferences;
   /** Title for sessions this service creates (shown in Claude Code / VS Code). */
   title?: string;
 }
 
-export type CodexPromptInput = string | {
+export type ClaudePromptInput = string | {
   text?: string;
   imagePaths?: string[];
   stagedFileInstructions?: string;
+  /** Run this task in plan mode even if the dialog does not use it. */
+  planFirst?: boolean;
+  /** A Claude Code slash command or skill (`/compact`, `/review …`): sent verbatim. */
+  rawCommand?: boolean;
 };
 
 /** Injectable for tests. */
@@ -117,14 +138,16 @@ interface TurnState {
   committedFinal: string[];
   lastFinal: string | null;
   openSubagents: Set<string>;
+  changedFiles: Set<string>;
   error: Error | null;
 }
 
 const MAX_INLINE_IMAGE_BYTES = 3_750_000;
 const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 const WRITE_TOOLS = ["Write", "Edit", "NotebookEdit"];
+const FILE_EDIT_TOOLS = new Set(["Write", "Edit", "MultiEdit", "NotebookEdit"]);
 
-export class CodexSessionService {
+export class ClaudeSessionService {
   private currentWorkspace: string;
   private currentThreadId: string | null = null;
   private threadActive = false;
@@ -141,28 +164,30 @@ export class CodexSessionService {
   private title: string | undefined;
   private currentModel: string | undefined;
   private currentReasoningEffort: string | null | undefined;
-  private currentTokenUsage: CodexThreadTokenUsage | undefined;
-  private preferences: CodexPreferences;
+  private currentTokenUsage: ClaudeThreadTokenUsage | undefined;
+  private preferences: ClaudePreferences;
+  private planThisTurn = false;
+  private lastTurn: TurnChanges | null = null;
   private readonly runQuery: QueryFunction;
   private readonly sessionExists: (sessionId: string) => Promise<boolean>;
 
   private constructor(
-    private readonly config: CodyConfig,
+    private readonly config: ClaudyConfig,
     dependencies: SessionDependencies = {},
   ) {
     this.currentWorkspace = requireWithinAnyDirectory(config.workspace, this.getApprovedDirectories(), "workspace");
-    this.preferences = defaultCodexPreferences(config);
+    this.preferences = defaultClaudePreferences(config);
     this.runQuery = dependencies.query ?? ((params) => sdkQuery(params));
     this.sessionExists = dependencies.sessionExists
       ?? (async (sessionId) => Boolean(await getSessionInfo(sessionId).catch(() => undefined)));
   }
 
   static async create(
-    config: CodyConfig,
+    config: ClaudyConfig,
     options?: CreateOptions,
     dependencies?: SessionDependencies,
-  ): Promise<CodexSessionService> {
-    const service = new CodexSessionService(config, dependencies);
+  ): Promise<ClaudeSessionService> {
+    const service = new ClaudeSessionService(config, dependencies);
     service.currentWorkspace = requireWithinAnyDirectory(
       options?.workspace ?? config.workspace,
       service.getApprovedDirectories(),
@@ -173,7 +198,7 @@ export class CodexSessionService {
     service.dynamicToolHandler = options?.dynamicToolHandler;
     service.developerInstructions = options?.developerInstructions;
     service.title = options?.title;
-    service.preferences = options?.preferences ?? defaultCodexPreferences(config);
+    service.preferences = options?.preferences ?? defaultClaudePreferences(config);
     if (options?.resumeThreadId) {
       await service.resumeThread(options.resumeThreadId);
       return service;
@@ -186,7 +211,7 @@ export class CodexSessionService {
     return service;
   }
 
-  getInfo(): CodexSessionInfo {
+  getInfo(): ClaudeSessionInfo {
     return {
       threadId: this.currentThreadId,
       workspace: this.currentWorkspace,
@@ -194,10 +219,9 @@ export class CodexSessionService {
     };
   }
 
-  getStatus(): CodexSessionStatus {
+  getStatus(): ClaudeSessionStatus {
     return {
       ...(this.currentModel ? { model: this.currentModel } : {}),
-      ...(this.preferences.serviceTier !== undefined ? { serviceTier: this.preferences.serviceTier } : {}),
       ...(this.currentReasoningEffort !== undefined
         ? { reasoningEffort: this.currentReasoningEffort }
         : this.preferences.reasoningEffort ? { reasoningEffort: this.preferences.reasoningEffort } : {}),
@@ -205,13 +229,23 @@ export class CodexSessionService {
     };
   }
 
-  getPreferences(): CodexPreferences {
+  getPreferences(): ClaudePreferences {
     return { ...this.preferences };
   }
 
-  setPreferences(preferences: CodexPreferences): void {
+  setPreferences(preferences: ClaudePreferences): void {
     this.ensureIdle("change Claude settings");
     this.preferences = { ...preferences };
+  }
+
+  /** Context Claude gets with the next message (e.g. «files were rewound»). */
+  addPendingNote(note: string): void {
+    this.pendingInitialContext = [this.pendingInitialContext, note.trim()].filter(Boolean).join("\n\n");
+  }
+
+  /** Files Claude edited in the last finished task and the checkpoint before it. */
+  getLastTurnChanges(): TurnChanges | null {
+    return this.lastTurn ? { ...this.lastTurn, changedFiles: [...this.lastTurn.changedFiles] } : null;
   }
 
   isProcessing(): boolean {
@@ -241,7 +275,7 @@ export class CodexSessionService {
     return this.currentThreadId;
   }
 
-  async prompt(input: CodexPromptInput, callbacks: CodexSessionCallbacks): Promise<void> {
+  async prompt(input: ClaudePromptInput, callbacks: ClaudeSessionCallbacks): Promise<void> {
     if (!this.threadActive) {
       throw new Error("Claude session is not initialized");
     }
@@ -261,15 +295,20 @@ export class CodexSessionService {
       committedFinal: [],
       lastFinal: null,
       openSubagents: new Set(),
+      changedFiles: new Set(),
       error: null,
     };
+    const raw = typeof input !== "string" && input.rawCommand === true;
+    this.planThisTurn = this.preferences.planMode === true
+      || (typeof input !== "string" && input.planFirst === true);
+    const messageId = randomUUID();
 
     try {
       const threadId = await this.ensureThreadId();
       const persisted = this.sessionPersisted ?? await this.sessionExists(threadId);
       const content = await this.buildContent(input, initialContext);
       const inputQueue = new InputQueue<SDKUserMessage>();
-      inputQueue.push(userMessage(content));
+      inputQueue.push(userMessage(content, messageId));
       this.activeInput = inputQueue;
       this.activeTurnId = randomUUID();
 
@@ -283,7 +322,14 @@ export class CodexSessionService {
       for await (const message of activeQuery) {
         this.handleMessage(message, state, callbacks, inputQueue);
       }
-      if (this.pendingInitialContext === initialContext) this.pendingInitialContext = undefined;
+      // A slash command does not carry the project context, keep it for the next task.
+      if (!raw && this.pendingInitialContext === initialContext) this.pendingInitialContext = undefined;
+      this.lastTurn = {
+        threadId,
+        workspace: this.currentWorkspace,
+        messageId,
+        changedFiles: [...state.changedFiles],
+      };
       if (state.error && !this.abortRequested) throw state.error;
       callbacks.onAgentEnd(this.abortRequested ? "interrupted" : "completed");
     } finally {
@@ -308,7 +354,7 @@ export class CodexSessionService {
    * Adds a message to the running task. Claude folds it into the current turn
    * between tool calls or runs it right after, within the same process.
    */
-  async steer(input: CodexPromptInput): Promise<void> {
+  async steer(input: ClaudePromptInput): Promise<void> {
     const queue = this.activeInput;
     if (!this.processing || !queue || queue.isClosed()) {
       throw new Error("Нет активной задачи, в которую можно отправить сообщение");
@@ -316,7 +362,7 @@ export class CodexSessionService {
     queue.push(userMessage(await this.buildContent(input, undefined)));
   }
 
-  async newThread(workspace?: string, initialContext?: string): Promise<CodexSessionInfo> {
+  async newThread(workspace?: string, initialContext?: string): Promise<ClaudeSessionInfo> {
     this.ensureIdle("start a new thread");
     this.currentWorkspace = requireWithinAnyDirectory(
       workspace ?? this.currentWorkspace,
@@ -333,7 +379,7 @@ export class CodexSessionService {
     return this.getInfo();
   }
 
-  async resumeThread(threadId: string, workspace?: string): Promise<CodexSessionInfo> {
+  async resumeThread(threadId: string, workspace?: string): Promise<ClaudeSessionInfo> {
     this.ensureIdle("resume a thread");
     const effectiveWorkspace = requireWithinAnyDirectory(
       workspace ?? this.currentWorkspace,
@@ -368,7 +414,7 @@ export class CodexSessionService {
   private buildOptions(
     threadId: string,
     persisted: boolean,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): Options {
     const model = this.preferences.model && this.preferences.model !== "default"
       ? this.preferences.model
@@ -385,8 +431,9 @@ export class CodexSessionService {
       ...(additionalDirectories.length > 0 ? { additionalDirectories } : {}),
       ...(model ? { model } : {}),
       ...(effort ? { effort } : {}),
-      ...(this.preferences.serviceTier === "fast" ? { settings: { fastMode: true } } : {}),
       includePartialMessages: true,
+      // Lets «↩️ Откатить» restore files Claude edited during a task.
+      enableFileCheckpointing: true,
       systemPrompt: {
         type: "preset",
         preset: "claude_code",
@@ -395,7 +442,7 @@ export class CodexSessionService {
       ...(tools.length > 0
         ? {
             mcpServers: {
-              cody: createCodyToolServer(tools, this.dynamicToolHandler, {
+              claudy: createClaudyToolServer(tools, this.dynamicToolHandler, {
                 threadId: () => this.currentThreadId,
                 turnId: () => this.activeTurnId,
               }),
@@ -405,18 +452,21 @@ export class CodexSessionService {
       ...(persisted
         ? { resume: threadId }
         : { sessionId: threadId, ...(this.title ? { title: this.title } : {}) }),
-      ...permissionOptions(this.preferences),
+      ...permissionOptions(this.preferences, this.planThisTurn),
       canUseTool: this.buildCanUseTool(callbacks),
     };
   }
 
-  private buildCanUseTool(callbacks: CodexSessionCallbacks): CanUseTool {
+  private buildCanUseTool(callbacks: ClaudeSessionCallbacks): CanUseTool {
     return async (toolName, input, options): Promise<PermissionResult> => {
-      if (isCodyToolName(toolName)) {
+      if (isClaudyToolName(toolName)) {
         return { behavior: "allow", updatedInput: input };
       }
       if (toolName === "AskUserQuestion") {
         return this.askUser(input, callbacks);
+      }
+      if (toolName === "ExitPlanMode") {
+        return this.reviewPlan(input, callbacks);
       }
       const policy = this.preferences.approvalPolicy;
       if (policy === "never" || !callbacks.onRequestApproval) {
@@ -449,9 +499,36 @@ export class CodexSessionService {
     };
   }
 
+  /** Plan mode: show the plan and switch to the working mode once approved. */
+  private async reviewPlan(
+    input: Record<string, unknown>,
+    callbacks: ClaudeSessionCallbacks,
+  ): Promise<PermissionResult> {
+    const approve = (): PermissionResult => ({
+      behavior: "allow",
+      updatedInput: input,
+      updatedPermissions: [{
+        type: "setMode",
+        mode: workingPermissionMode(this.preferences),
+        destination: "session",
+      }],
+    });
+    if (!callbacks.onRequestPlanApproval) return approve();
+    const plan = readString(input, "plan")?.trim() || "Claude не приложил текст плана.";
+    const response = await callbacks.onRequestPlanApproval(plan);
+    if (response.decision === "approve") return approve();
+    if (response.decision === "revise") {
+      return {
+        behavior: "deny",
+        message: `Пользователь просит доработать план, ничего не меняй до нового одобрения: ${response.feedback?.trim() || "без уточнений"}`,
+      };
+    }
+    return { behavior: "deny", message: "Пользователь отменил этот план.", interrupt: true };
+  }
+
   private async askUser(
     input: Record<string, unknown>,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): Promise<PermissionResult> {
     if (!callbacks.onRequestUserInput) {
       return { behavior: "deny", message: "Сейчас некому ответить на вопрос. Продолжай без него." };
@@ -488,7 +565,7 @@ export class CodexSessionService {
   private handleMessage(
     message: SDKMessage,
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
     inputQueue: InputQueue<SDKUserMessage>,
   ): void {
     switch (message.type) {
@@ -497,6 +574,14 @@ export class CodexSessionService {
           this.sessionPersisted = true;
           this.currentModel = message.model;
           if (message.effort !== undefined) this.currentReasoningEffort = message.effort;
+        } else if (message.subtype === "compact_boundary") {
+          // The context was compacted: the old size no longer applies.
+          if (this.currentTokenUsage) {
+            this.currentTokenUsage = {
+              ...this.currentTokenUsage,
+              last: { ...this.currentTokenUsage.last, totalTokens: 0, inputTokens: 0, cachedInputTokens: 0 },
+            };
+          }
         }
         return;
       case "stream_event":
@@ -524,7 +609,7 @@ export class CodexSessionService {
   private handleStreamEvent(
     event: Extract<SDKMessage, { type: "stream_event" }>["event"],
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): void {
     switch (event.type) {
       case "message_start": {
@@ -575,13 +660,18 @@ export class CodexSessionService {
   private handleAssistantMessage(
     message: Extract<SDKMessage, { type: "assistant" }>["message"],
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): void {
     const streamed = state.streamedMessageIds.has(message.id);
     message.content.forEach((block, index) => {
       if (block.type === "tool_use" || block.type === "server_tool_use" || block.type === "mcp_tool_use") {
         const name = block.name;
-        callbacks.onToolStart(toolLabel(name, asRecord(block.input)), block.id);
+        const toolInput = asRecord(block.input);
+        callbacks.onToolStart(toolLabel(name, toolInput), block.id);
+        if (FILE_EDIT_TOOLS.has(name)) {
+          const file = readString(toolInput, "file_path") ?? readString(toolInput, "notebook_path");
+          if (file) state.changedFiles.add(file);
+        }
         if (SUBAGENT_TOOLS.has(name)) {
           state.openSubagents.add(block.id);
           callbacks.onSubagentCount?.(state.openSubagents.size);
@@ -596,7 +686,7 @@ export class CodexSessionService {
   private handleToolResults(
     content: Extract<SDKMessage, { type: "user" }>["message"]["content"],
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): void {
     if (!Array.isArray(content)) return;
     for (const block of content) {
@@ -611,7 +701,7 @@ export class CodexSessionService {
   private handleResult(
     message: Extract<SDKMessage, { type: "result" }>,
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): void {
     const window = Object.values(message.modelUsage ?? {})
       .map((usage) => usage.contextWindow)
@@ -647,7 +737,7 @@ export class CodexSessionService {
     text: string,
     stopReason: string | null,
     state: TurnState,
-    callbacks: CodexSessionCallbacks,
+    callbacks: ClaudeSessionCallbacks,
   ): void {
     if (!text.trim()) return;
     if (stopReason === "tool_use") {
@@ -678,13 +768,17 @@ export class CodexSessionService {
   }
 
   private async buildContent(
-    input: CodexPromptInput,
+    input: ClaudePromptInput,
     initialContext: string | undefined,
   ): Promise<SDKUserMessage["message"]["content"]> {
     const blocks: Array<Record<string, unknown>> = [];
     const textParts: string[] = [];
+    if (typeof input !== "string" && input.rawCommand && input.text) {
+      // Claude Code recognises a slash command only at the very start of the prompt.
+      return [{ type: "text", text: input.text.trim() }] as unknown as SDKUserMessage["message"]["content"];
+    }
     if (initialContext) {
-      textParts.push(`<cody-project-context>\n${initialContext}\n</cody-project-context>`);
+      textParts.push(`<claudy-context>\n${initialContext}\n</claudy-context>`);
     }
     if (typeof input === "string") {
       textParts.push(input);
@@ -729,16 +823,27 @@ export class CodexSessionService {
   }
 }
 
-function permissionOptions(preferences: CodexPreferences): Partial<Options> {
+/** The permission mode a dialog works in outside of planning. */
+export function workingPermissionMode(preferences: ClaudePreferences): PermissionMode {
   switch (preferences.sandboxMode) {
     case "danger-full-access":
-      return { permissionMode: "bypassPermissions", allowDangerouslySkipPermissions: true };
+      return "bypassPermissions";
     case "read-only":
-      return { permissionMode: "default", disallowedTools: WRITE_TOOLS };
+      return "default";
     default:
       // A classifier approves routine actions and asks through canUseTool otherwise.
-      return { permissionMode: "auto" };
+      return "auto";
   }
+}
+
+function permissionOptions(preferences: ClaudePreferences, plan: boolean): Partial<Options> {
+  const mode = workingPermissionMode(preferences);
+  return {
+    permissionMode: plan ? "plan" : mode,
+    // Needed up front so an approved plan can switch to bypassPermissions.
+    ...(mode === "bypassPermissions" ? { allowDangerouslySkipPermissions: true } : {}),
+    ...(preferences.sandboxMode === "read-only" ? { disallowedTools: WRITE_TOOLS } : {}),
+  };
 }
 
 async function imageBlock(imagePath: string): Promise<Record<string, unknown> | null> {
@@ -779,7 +884,7 @@ export function toolLabel(name: string, input: Record<string, unknown>): string 
   }
   if (name === "Grep" || name === "Glob") return `${name.toLowerCase()}:${truncate(pick("pattern") ?? "", 60)}`;
   if (SUBAGENT_TOOLS.has(name)) return `agent:${truncate(pick("description") ?? "subagent", 60)}`;
-  if (isCodyToolName(name)) return stripCodyToolPrefix(name);
+  if (isClaudyToolName(name)) return stripClaudyToolPrefix(name);
   if (name.startsWith("mcp__")) {
     const [, server = "?", ...tool] = name.split("__");
     return `mcp:${server}/${tool.join("__") || "?"}`;

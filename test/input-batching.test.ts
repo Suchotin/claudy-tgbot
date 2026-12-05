@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-import { mergeCodexPromptInputs, TaskController } from "../src/task-controller.js";
+import { mergeClaudePromptInputs, TaskController } from "../src/task-controller.js";
 
 describe("Telegram input batching", () => {
   afterEach(() => {
@@ -9,7 +9,7 @@ describe("Telegram input batching", () => {
   });
 
   it("merges text, images and staged files without losing their order", () => {
-    expect(mergeCodexPromptInputs([
+    expect(mergeClaudePromptInputs([
       "сделай сайт",
       { text: "вот референс", imagePaths: ["/tmp/one.png"] },
       { stagedFileInstructions: "file: /tmp/brief.pdf" },
@@ -135,14 +135,14 @@ function makeController(): TaskController {
   };
   return new TaskController(
     bot as never,
-    { workspace: "/tmp/cody-input-batching", maxParallelCodexTasks: 1 } as never,
+    { workspace: "/tmp/claudy-input-batching", maxParallelClaudeTasks: 1 } as never,
     registry as never,
   );
 }
 
 function session() {
   return {
-    getCurrentWorkspace: () => "/tmp/cody-input-batching",
+    getCurrentWorkspace: () => "/tmp/claudy-input-batching",
     getInfo: () => ({}),
   } as never;
 }

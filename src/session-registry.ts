@@ -19,17 +19,17 @@ import {
 
 import type { DynamicToolHandler, DynamicToolSpec } from "./agent-tools.js";
 import { withControlQuery } from "./claude-runtime.js";
-import { CodexAuthService } from "./codex-auth.js";
-import { CodexSessionService, type SessionDependencies } from "./codex-session.js";
-import { readCodexStatus, type CodexStatusData } from "./codex-status.js";
-import type { CodyConfig } from "./config.js";
+import { ClaudeAuthService } from "./claude-auth.js";
+import { ClaudeSessionService, type SessionDependencies } from "./claude-session.js";
+import { readClaudeStatus, type ClaudeStatusData } from "./claude-status.js";
+import type { ClaudyConfig } from "./config.js";
 import {
-  defaultCodexPreferences,
+  defaultClaudePreferences,
   modelOptionFromClaude,
-  normalizeCodexPreferences,
-  type CodexModelOption,
-  type CodexPreferences,
-} from "./codex-preferences.js";
+  normalizeClaudePreferences,
+  type ClaudeModelOption,
+  type ClaudePreferences,
+} from "./claude-preferences.js";
 import type { TelegramContextKey } from "./context-key.js";
 import { generateDialogTitle, provisionalDialogTitle } from "./dialog-title.js";
 import { isWithinAnyDirectory } from "./security.js";
@@ -61,12 +61,12 @@ export interface ContextMetadata {
   updatedAt: number;
   pendingInitialContext?: string;
   dialogs?: DialogMetadata[];
-  preferences?: CodexPreferences;
+  preferences?: ClaudePreferences;
 }
 
 /** Claude Code calls the registry needs; injectable for tests. */
 export interface ClaudeSessionStore {
-  listModels(): Promise<CodexModelOption[]>;
+  listModels(): Promise<ClaudeModelOption[]>;
   getSessionInfo(sessionId: string): Promise<SDKSessionInfo | undefined>;
   renameSession(sessionId: string, title: string): Promise<void>;
   /** Recent Claude Code sessions across all project folders on this machine. */
@@ -93,20 +93,20 @@ export interface SessionRegistryExtensions {
 }
 
 export class SessionRegistry {
-  private readonly sessions = new Map<TelegramContextKey, CodexSessionService>();
+  private readonly sessions = new Map<TelegramContextKey, ClaudeSessionService>();
   private readonly metadata = new Map<TelegramContextKey, ContextMetadata>();
   private readonly claude: ClaudeSessionStore;
-  private modelCache: { models: CodexModelOption[]; expiresAt: number } | null = null;
-  readonly auth: CodexAuthService;
+  private modelCache: { models: ClaudeModelOption[]; expiresAt: number } | null = null;
+  readonly auth: ClaudeAuthService;
   private readonly persistPath: string;
 
   constructor(
-    private readonly config: CodyConfig,
+    private readonly config: ClaudyConfig,
     private readonly extensions: SessionRegistryExtensions = {},
   ) {
-    this.persistPath = path.join(config.workspace, ".cody-tgbot", "contexts.json");
+    this.persistPath = path.join(config.workspace, ".claudy-tgbot", "contexts.json");
     this.claude = extensions.claude ?? defaultClaudeSessionStore;
-    this.auth = new CodexAuthService(Boolean(config.codexApiKey));
+    this.auth = new ClaudeAuthService(Boolean(config.claudeApiKey));
     this.loadPersistedMetadata();
   }
 
@@ -115,14 +115,14 @@ export class SessionRegistry {
     options?: {
       deferThreadStart?: boolean;
     },
-  ): Promise<CodexSessionService> {
+  ): Promise<ClaudeSessionService> {
     let session = this.sessions.get(contextKey);
     if (session) {
       return session;
     }
 
     const meta = this.metadata.get(contextKey);
-    session = await CodexSessionService.create(
+    session = await ClaudeSessionService.create(
       this.config,
       {
         workspace: meta?.workspace,
@@ -132,7 +132,7 @@ export class SessionRegistry {
         dynamicTools: this.extensions.dynamicTools,
         dynamicToolHandler: this.extensions.dynamicToolHandler,
         developerInstructions: this.extensions.developerInstructions,
-        preferences: normalizeCodexPreferences(meta?.preferences, this.config),
+        preferences: normalizeClaudePreferences(meta?.preferences, this.config),
       },
       this.extensions.sessionDependencies,
     );
@@ -141,29 +141,29 @@ export class SessionRegistry {
     return session;
   }
 
-  get(contextKey: TelegramContextKey): CodexSessionService | undefined {
+  get(contextKey: TelegramContextKey): ClaudeSessionService | undefined {
     return this.sessions.get(contextKey);
   }
 
-  async readStatus(contextKey: TelegramContextKey): Promise<CodexStatusData> {
+  async readStatus(contextKey: TelegramContextKey): Promise<ClaudeStatusData> {
     const session = await this.getOrCreate(contextKey, { deferThreadStart: true });
-    return readCodexStatus(
+    return readClaudeStatus(
       this.config,
       session.getInfo(),
       session.getStatus(),
     );
   }
 
-  getPreferences(contextKey: TelegramContextKey): CodexPreferences {
-    return normalizeCodexPreferences(this.metadata.get(contextKey)?.preferences, this.config);
+  getPreferences(contextKey: TelegramContextKey): ClaudePreferences {
+    return normalizeClaudePreferences(this.metadata.get(contextKey)?.preferences, this.config);
   }
 
   async setPreferences(
     contextKey: TelegramContextKey,
-    patch: Partial<CodexPreferences>,
-  ): Promise<CodexPreferences> {
+    patch: Partial<ClaudePreferences>,
+  ): Promise<ClaudePreferences> {
     const current = this.getPreferences(contextKey);
-    const next = normalizeCodexPreferences({ ...current, ...patch }, this.config);
+    const next = normalizeClaudePreferences({ ...current, ...patch }, this.config);
     const metadata = this.metadata.get(contextKey);
     if (metadata) {
       metadata.preferences = next;
@@ -184,9 +184,9 @@ export class SessionRegistry {
     return next;
   }
 
-  async listModels(): Promise<CodexModelOption[]> {
+  async listModels(): Promise<ClaudeModelOption[]> {
     if (this.modelCache && this.modelCache.expiresAt > Date.now()) return this.modelCache.models;
-    const models = (await this.claude.listModels()).filter(isCodexModelOption);
+    const models = (await this.claude.listModels()).filter(isClaudeModelOption);
     this.modelCache = { models, expiresAt: Date.now() + MODEL_CACHE_TTL_MS };
     return models;
   }
@@ -205,7 +205,7 @@ export class SessionRegistry {
 
   updateMetadata(
     contextKey: TelegramContextKey,
-    session: CodexSessionService,
+    session: ClaudeSessionService,
     options?: { titleSource?: string },
   ): void {
     const info = session.getInfo();
@@ -235,7 +235,7 @@ export class SessionRegistry {
         ? { pendingInitialContext: info.pendingInitialContext }
         : {}),
       dialogs,
-      preferences: previous?.preferences ?? defaultCodexPreferences(this.config),
+      preferences: previous?.preferences ?? defaultClaudePreferences(this.config),
     });
     this.persistMetadata();
   }
@@ -374,7 +374,7 @@ export class SessionRegistry {
         workspace: this.config.workspace,
         updatedAt: Date.now(),
         dialogs: [dialog],
-        preferences: defaultCodexPreferences(this.config),
+        preferences: defaultClaudePreferences(this.config),
       });
     }
     return dialog;
@@ -466,7 +466,7 @@ export class SessionRegistry {
       this.metadata.set(entry.contextKey, {
         ...entry,
         dialogs,
-        preferences: normalizeCodexPreferences(entry.preferences, this.config),
+        preferences: normalizeClaudePreferences(entry.preferences, this.config),
       });
     }
   }
@@ -510,7 +510,7 @@ function externalSessionTitle(session: SDKSessionInfo): string {
   return raw ? raw.slice(0, 60) : "Сессия Claude Code";
 }
 
-function isCodexModelOption(value: CodexModelOption): boolean {
+function isClaudeModelOption(value: ClaudeModelOption): boolean {
   return Boolean(
     value
     && typeof value.id === "string"

@@ -7,7 +7,7 @@ import type {
   User,
 } from "grammy/types";
 
-import type { CodexPromptInput } from "./codex-session.js";
+import type { ClaudePromptInput } from "./claude-session.js";
 import {
   extractTelegramMessageContent,
   extractTelegramRichContent,
@@ -26,15 +26,15 @@ export function withTelegramMessageContext(
   options?: TelegramMessageContextOptions,
 ): string;
 export function withTelegramMessageContext(
-  input: CodexPromptInput,
+  input: ClaudePromptInput,
   message: Message,
   options?: TelegramMessageContextOptions,
-): CodexPromptInput;
+): ClaudePromptInput;
 export function withTelegramMessageContext(
-  input: CodexPromptInput,
+  input: ClaudePromptInput,
   message: Message,
   options: TelegramMessageContextOptions = {},
-): CodexPromptInput {
+): ClaudePromptInput {
   const replyContext = buildReplyContext(message);
   const forwardOrigin = message.forward_origin;
 
@@ -217,11 +217,11 @@ function describeAttachment(source: Message | ExternalReplyInfo): string | undef
   return undefined;
 }
 
-function promptText(input: CodexPromptInput): string | undefined {
+function promptText(input: ClaudePromptInput): string | undefined {
   return typeof input === "string" ? input : input.text;
 }
 
-function replacePromptText(input: CodexPromptInput, text: string): CodexPromptInput {
+function replacePromptText(input: ClaudePromptInput, text: string): ClaudePromptInput {
   return typeof input === "string" ? text : { ...input, text };
 }
 

@@ -149,7 +149,7 @@ async function runFasterWhisperProcess(filePath: string): Promise<TranscriptionR
   const language = process.env.FASTER_WHISPER_LANGUAGE?.trim() || "auto";
   const modelDir = expandHome(
     process.env.FASTER_WHISPER_MODEL_DIR?.trim()
-      || path.join(homedir(), ".cache", "cody-tgbot", "faster-whisper"),
+      || path.join(homedir(), ".cache", "claudy-tgbot", "faster-whisper"),
   );
   const startedAt = Date.now();
   const output = await spawnAndCollect(python, [

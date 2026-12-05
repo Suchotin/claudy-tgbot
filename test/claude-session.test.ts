@@ -13,13 +13,13 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprot
 import { vi } from "vitest";
 
 import {
-  CodexSessionService,
-  type CodexSessionCallbacks,
+  ClaudeSessionService,
+  type ClaudeSessionCallbacks,
   type QueryFunction,
-} from "../src/codex-session.js";
-import type { CodyConfig } from "../src/config.js";
+} from "../src/claude-session.js";
+import type { ClaudyConfig } from "../src/config.js";
 
-const config: CodyConfig = {
+const config: ClaudyConfig = {
   telegramBotToken: "token",
   telegramApiRoot: "https://api.telegram.org",
   telegramLocalMode: false,
@@ -39,9 +39,9 @@ const config: CodyConfig = {
   videoAnalysisPublicBaseUrl: "https://example.com",
   videoAnalysisAuditPath: "/tmp/video.jsonl",
   mediaTranscriptionAuditPath: "/tmp/media.jsonl",
-  codexSandboxMode: "workspace-write",
-  codexApprovalPolicy: "on-request",
-  maxParallelCodexTasks: 2,
+  claudeSandboxMode: "workspace-write",
+  claudeApprovalPolicy: "on-request",
+  maxParallelClaudeTasks: 2,
 };
 
 interface ScriptContext {
@@ -146,7 +146,7 @@ function result(text: string, extra: Record<string, unknown> = {}): SDKMessage {
   } as never;
 }
 
-function callbacks(overrides: Partial<CodexSessionCallbacks> = {}): CodexSessionCallbacks {
+function callbacks(overrides: Partial<ClaudeSessionCallbacks> = {}): ClaudeSessionCallbacks {
   return {
     onTextDelta: vi.fn(),
     onToolStart: vi.fn(),
@@ -169,13 +169,13 @@ function textOf(message: SDKUserMessage | undefined): string {
 
 async function createSession(
   fake: FakeQuery,
-  options: Parameters<typeof CodexSessionService.create>[1] = {},
+  options: Parameters<typeof ClaudeSessionService.create>[1] = {},
   sessionExists = vi.fn().mockResolvedValue(false),
 ) {
-  return CodexSessionService.create(config, options, { query: fake.fn, sessionExists });
+  return ClaudeSessionService.create(config, options, { query: fake.fn, sessionExists });
 }
 
-describe("CodexSessionService with Claude Agent SDK", () => {
+describe("ClaudeSessionService with Claude Agent SDK", () => {
   it("keeps new sessions lazy until the first prompt, then assigns a session id up front", async () => {
     const fake = new FakeQuery();
     const session = await createSession(fake);
@@ -263,7 +263,7 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     const fake = new FakeQuery().enqueue(
       async function* ({ options }) {
         yield init();
-        const server = (options.mcpServers?.cody as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<unknown>> } } }).instance.server;
+        const server = (options.mcpServers?.claudy as { instance: { server: { _requestHandlers: Map<string, (request: unknown, extra: unknown) => Promise<unknown>> } } }).instance.server;
         const list = await server._requestHandlers.get(ListToolsRequestSchema.shape.method.value)!(
           { method: "tools/list", params: {} },
           {},
@@ -301,8 +301,8 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     await session.prompt("Ещё раз", callbacks());
 
     expect(fake.calls[0]!.options.systemPrompt).toMatchObject({ append: "Будь Клоди" });
-    expect(textOf(fake.calls[0]!.inputs[0])).toContain("<cody-project-context>\nПроект: Клоди");
-    expect(textOf(fake.calls[1]!.inputs[0])).not.toContain("cody-project-context");
+    expect(textOf(fake.calls[0]!.inputs[0])).toContain("<claudy-context>\nПроект: Клоди");
+    expect(textOf(fake.calls[1]!.inputs[0])).not.toContain("claudy-context");
     expect(handler).toHaveBeenCalledWith(expect.objectContaining({
       tool: "project_memory",
       arguments: { action: "read" },
@@ -371,7 +371,7 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     await expect(session.steer("поздно")).rejects.toThrow("Нет активной задачи");
   });
 
-  it("maps per-dialog model, effort, fast mode and access levels to Claude options", async () => {
+  it("maps per-dialog model, effort and access levels to Claude options", async () => {
     const fake = new FakeQuery().enqueue(
       async function* () {
         yield init();
@@ -391,7 +391,6 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     session.setPreferences({
       model: "opus",
       reasoningEffort: "xhigh",
-      serviceTier: "fast",
       sandboxMode: "danger-full-access",
       approvalPolicy: "never",
     });
@@ -399,7 +398,7 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     expect(fake.calls[0]!.options).toMatchObject({
       model: "opus",
       effort: "xhigh",
-      settings: { fastMode: true },
+      enableFileCheckpointing: true,
       permissionMode: "bypassPermissions",
       allowDangerouslySkipPermissions: true,
     });
@@ -441,7 +440,7 @@ describe("CodexSessionService with Claude Agent SDK", () => {
         suggestions: [{ type: "addRules", rules: [{ toolName: "Bash", ruleContent: "rm -rf build" }], behavior: "allow", destination: "session" }],
       }));
       decisions.push(await canUseTool("Bash", { command: "curl evil" }, { signal, toolUseID: "b2", requestId: "r3" }));
-      decisions.push(await canUseTool("mcp__cody__project", { action: "list" }, { signal, toolUseID: "c1", requestId: "r4" }));
+      decisions.push(await canUseTool("mcp__claudy__project", { action: "list" }, { signal, toolUseID: "c1", requestId: "r4" }));
       yield result("ok");
     });
     const onRequestUserInput = vi.fn().mockResolvedValue({ answers: { "0": { answers: ["SQLite"] } } });
@@ -529,7 +528,7 @@ describe("CodexSessionService with Claude Agent SDK", () => {
   });
 
   it("sends images inline and staged files as text", async () => {
-    const directory = await mkdtemp(path.join(os.tmpdir(), "cody-session-"));
+    const directory = await mkdtemp(path.join(os.tmpdir(), "claudy-session-"));
     const image = path.join(directory, "photo.png");
     await writeFile(image, Buffer.from([0x89, 0x50, 0x4e, 0x47]));
     const fake = new FakeQuery().enqueue(async function* () {
@@ -568,5 +567,94 @@ describe("CodexSessionService with Claude Agent SDK", () => {
     await expect(session.prompt("?", cb)).rejects.toThrow("You've hit your limit");
     expect(session.isProcessing()).toBe(false);
     expect(cb.onAgentEnd).not.toHaveBeenCalled();
+  });
+
+  it("plans first and switches to the working mode once the plan is approved", async () => {
+    let canUseTool!: CanUseTool;
+    const decisions: unknown[] = [];
+    const fake = new FakeQuery().enqueue(async function* ({ options }) {
+      canUseTool = options.canUseTool!;
+      yield init();
+      const signal = new AbortController().signal;
+      decisions.push(await canUseTool("ExitPlanMode", { plan: "1. Сделать" }, { signal, toolUseID: "p1", requestId: "r1" }));
+      decisions.push(await canUseTool("ExitPlanMode", { plan: "2. Сделать лучше" }, { signal, toolUseID: "p2", requestId: "r2" }));
+      decisions.push(await canUseTool("ExitPlanMode", { plan: "3. Отменить" }, { signal, toolUseID: "p3", requestId: "r3" }));
+      yield result("ok");
+    });
+    const onRequestPlanApproval = vi.fn()
+      .mockResolvedValueOnce({ decision: "revise", feedback: "без удаления файлов" })
+      .mockResolvedValueOnce({ decision: "approve" })
+      .mockResolvedValueOnce({ decision: "cancel" });
+    const session = await createSession(fake);
+    session.setPreferences({ planMode: true, sandboxMode: "danger-full-access", approvalPolicy: "never" });
+
+    await session.prompt("Почисти проект", callbacks({ onRequestPlanApproval }));
+
+    expect(fake.calls[0]!.options).toMatchObject({ permissionMode: "plan", allowDangerouslySkipPermissions: true });
+    expect(onRequestPlanApproval).toHaveBeenNthCalledWith(1, "1. Сделать");
+    expect(decisions[0]).toMatchObject({ behavior: "deny", message: expect.stringContaining("без удаления файлов") });
+    expect(decisions[1]).toMatchObject({
+      behavior: "allow",
+      updatedPermissions: [{ type: "setMode", mode: "bypassPermissions", destination: "session" }],
+    });
+    expect(decisions[2]).toMatchObject({ behavior: "deny", interrupt: true });
+  });
+
+  it("runs one task in plan mode on request", async () => {
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield result("ok");
+    });
+    const session = await createSession(fake);
+
+    await session.prompt({ text: "Перепиши модуль", planFirst: true }, callbacks());
+
+    expect(fake.calls[0]!.options.permissionMode).toBe("plan");
+  });
+
+  it("sends Claude Code commands verbatim and keeps the pending context for later", async () => {
+    const fake = new FakeQuery().enqueue(
+      async function* () {
+        yield init();
+        yield result("");
+      },
+      async function* () {
+        yield init();
+        yield result("ok");
+      },
+    );
+    const session = await createSession(fake, { pendingInitialContext: "Проект: Клоди" });
+
+    await session.prompt({ text: "/compact коротко", rawCommand: true, stagedFileInstructions: "out: /tmp" }, callbacks());
+    await session.prompt("Дальше", callbacks());
+
+    expect(fake.calls[0]!.inputs[0]!.message.content).toEqual([{ type: "text", text: "/compact коротко" }]);
+    expect(textOf(fake.calls[1]!.inputs[0])).toContain("Проект: Клоди");
+  });
+
+  it("remembers the files a task edited and the checkpoint before it", async () => {
+    const fake = new FakeQuery().enqueue(async function* () {
+      yield init();
+      yield toolUse("msg-1", "e1", "Edit", { file_path: "/workspace/a.ts", old_string: "a", new_string: "b" });
+      yield toolResult("e1");
+      yield toolUse("msg-1", "w1", "Write", { file_path: "/workspace/b.md", content: "x" });
+      yield toolResult("w1");
+      yield toolUse("msg-1", "b1", "Bash", { command: "ls" });
+      yield toolResult("b1");
+      yield result("ok");
+    });
+    const session = await createSession(fake);
+
+    await session.prompt("Поправь", callbacks());
+    session.addPendingNote("Файлы откатили");
+
+    const changes = session.getLastTurnChanges();
+    expect(changes).toMatchObject({
+      threadId: session.getInfo().threadId,
+      workspace: "/workspace",
+      changedFiles: ["/workspace/a.ts", "/workspace/b.md"],
+    });
+    expect(changes?.messageId).toBe(fake.calls[0]!.inputs[0]!.uuid);
+    expect(session.getInfo().pendingInitialContext).toBe("Файлы откатили");
   });
 });

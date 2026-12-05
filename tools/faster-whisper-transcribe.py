@@ -19,7 +19,7 @@ def main() -> int:
         "--model-dir",
         default=os.getenv(
             "FASTER_WHISPER_MODEL_DIR",
-            str(Path.home() / ".cache" / "cody-tgbot" / "faster-whisper"),
+            str(Path.home() / ".cache" / "claudy-tgbot" / "faster-whisper"),
         ),
     )
     args = parser.parse_args()

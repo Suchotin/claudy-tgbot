@@ -11,15 +11,15 @@ import {
   AUTOMATION_DYNAMIC_TOOL,
   AutomationToolRuntime,
 } from "./automation-tools.js";
-import { loadConfig, type CodyConfig } from "./config.js";
+import { loadConfig, type ClaudyConfig } from "./config.js";
+import { migrateLegacyDataDirectory } from "./data-migration.js";
 import {
   MANAGED_BOT_DEVELOPER_INSTRUCTIONS,
   MANAGED_BOT_DYNAMIC_TOOL,
   ManagedBotService,
 } from "./managed-bots.js";
 import { PROJECT_DEVELOPER_INSTRUCTIONS, PROJECT_DYNAMIC_TOOLS, ProjectToolRuntime } from "./project-tools.js";
-import { CODY_TOOLS_NOTE } from "./agent-tools.js";
-import type { ProjectAvatarService } from "./project-avatar.js";
+import { CLAUDY_TOOLS_NOTE } from "./agent-tools.js";
 import { ProjectStore } from "./project-store.js";
 import { ProjectWorkLock } from "./project-work-lock.js";
 import {
@@ -48,9 +48,8 @@ import {
 
 let registry: SessionRegistry | undefined;
 let bot: ReturnType<typeof createBot> | undefined;
-let config: CodyConfig | undefined;
+let config: ClaudyConfig | undefined;
 let projectStore: ProjectStore | undefined;
-let projectAvatars: ProjectAvatarService | undefined;
 let managedBots: ManagedBotService | undefined;
 let automationStore: AutomationStore | undefined;
 let automationScheduler: AutomationScheduler | undefined;
@@ -58,22 +57,21 @@ let unsubscribeAuth: (() => void) | undefined;
 
 try {
   config = loadConfig();
+  migrateLegacyDataDirectory(config.workspace);
   projectStore = new ProjectStore({
-    rootDirectory: `${config.workspace}/.cody-tgbot/projects`,
+    rootDirectory: `${config.workspace}/.claudy-tgbot/projects`,
     approvedDirectories: config.approvedDirectories,
   });
-  // Project avatars were drawn by an image-generation model, which Claude
-  // does not have; project cards work without them.
   const telegramApi = new Api(config.telegramBotToken, { apiRoot: config.telegramApiRoot });
   managedBots = new ManagedBotService({
-    rootDirectory: `${config.workspace}/.cody-tgbot/managed-bots`,
+    rootDirectory: `${config.workspace}/.claudy-tgbot/managed-bots`,
     api: telegramApi,
     projectStore,
     resolveContext: (threadId) => registry?.findContextByThreadId(threadId),
   });
-  const projectTools = new ProjectToolRuntime(projectStore, projectAvatars);
+  const projectTools = new ProjectToolRuntime(projectStore);
   const projectWorkLock = new ProjectWorkLock();
-  automationStore = new AutomationStore(`${config.workspace}/.cody-tgbot/automations.db`, {
+  automationStore = new AutomationStore(`${config.workspace}/.claudy-tgbot/automations.db`, {
     defaultTimezone: config.automationTimezone,
     minimumIntervalMinutes: config.automationMinIntervalMinutes,
     maxActivePerChat: config.maxActiveAutomations,
@@ -148,7 +146,7 @@ try {
       ...(telegramHistory ? [TELEGRAM_HISTORY_DYNAMIC_TOOL] : []),
     ],
     developerInstructions: [
-      CODY_TOOLS_NOTE,
+      CLAUDY_TOOLS_NOTE,
       PROJECT_DEVELOPER_INSTRUCTIONS,
       MANAGED_BOT_DEVELOPER_INSTRUCTIONS,
       AUTOMATION_DEVELOPER_INSTRUCTIONS,
@@ -188,7 +186,7 @@ try {
   const recoverTasks = (): Promise<void> => {
     if (tasksRecovered) return Promise.resolve();
     if (taskRecovery) return taskRecovery;
-    taskRecovery = bot!.codyTasks.recover()
+    taskRecovery = bot!.claudyTasks.recover()
       .then(() => {
         tasksRecovered = true;
       })
@@ -208,22 +206,21 @@ try {
       });
     }
   });
-  await bot.codyAuth.recover();
-  await bot.codyMediaGroups.recover();
+  await bot.claudyAuth.recover();
+  await bot.claudyMediaGroups.recover();
 
-  console.log("cody-tgbot running");
+  console.log("claudy-tgbot running");
   console.log(`Workspace: ${config.workspace}`);
   console.log(`Approved directories: ${config.approvedDirectories.join(", ")}`);
-  if (config.codexModel) {
-    console.log(`Default model: ${config.codexModel}`);
+  if (config.claudeModel) {
+    console.log(`Default model: ${config.claudeModel}`);
   }
-  console.log(`Claude access: ${config.codexSandboxMode} / ${config.codexApprovalPolicy}`);
+  console.log(`Claude access: ${config.claudeSandboxMode} / ${config.claudeApprovalPolicy}`);
   console.log("Session mode: per Telegram context");
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
-  console.error(`Failed to start cody-tgbot: ${message}`);
+  console.error(`Failed to start claudy-tgbot: ${message}`);
   registry?.disposeAll();
-  projectAvatars?.dispose();
   automationScheduler?.dispose();
   automationStore?.close();
   process.exit(1);
@@ -236,18 +233,17 @@ const shutdown = (signal: NodeJS.Signals) => {
   }
   shuttingDown = true;
 
-  console.log(`Received ${signal}, shutting down cody-tgbot...`);
-  bot?.codyTasks.prepareShutdown();
-  bot?.codyMediaGroups.dispose();
-  bot?.codyAuth.dispose();
+  console.log(`Received ${signal}, shutting down claudy-tgbot...`);
+  bot?.claudyTasks.prepareShutdown();
+  bot?.claudyMediaGroups.dispose();
+  bot?.claudyAuth.dispose();
   unsubscribeAuth?.();
-  projectAvatars?.dispose();
   automationScheduler?.dispose();
   if (bot) bot.stop();
 
   setTimeout(() => {
     registry?.disposeAll();
-    console.log("cody-tgbot stopped.");
+    console.log("claudy-tgbot stopped.");
     process.exit(0);
   }, 500);
 };

@@ -16,7 +16,7 @@ describe("Telegram rich content", () => {
       text,
       entities: [
         { type: "custom_emoji", offset: emojiOffset, length: "🙂".length, custom_emoji_id: "emoji-1" },
-        { type: "text_link", offset: linkOffset, length: linkText.length, url: "https://cody.build" },
+        { type: "text_link", offset: linkOffset, length: linkText.length, url: "https://claudy.build" },
       ],
     } as unknown as Message;
 
@@ -25,9 +25,9 @@ describe("Telegram rich content", () => {
     expect(content).toEqual({
       plainText: text,
       customEmojis: [{ id: "emoji-1", alternativeText: "🙂" }],
-      links: [{ text: "сайт", url: "https://cody.build" }],
+      links: [{ text: "сайт", url: "https://claudy.build" }],
     });
-    expect(renderTelegramRichContent(content)).toContain("«сайт» → https://cody.build");
+    expect(renderTelegramRichContent(content)).toContain("«сайт» → https://claudy.build");
     expect(renderTelegramRichContent(content)).toContain(
       "«🙂» → tg://emoji?id=emoji-1 (custom_emoji_id: emoji-1)",
     );

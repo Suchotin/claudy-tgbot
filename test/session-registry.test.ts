@@ -2,7 +2,7 @@ import path from "node:path";
 
 import { vi } from "vitest";
 
-import type { CodyConfig } from "../src/config.js";
+import type { ClaudyConfig } from "../src/config.js";
 
 const fsState = vi.hoisted(() => ({
   files: new Map<string, string>(),
@@ -37,13 +37,13 @@ vi.mock("node:fs", () => ({
   }),
 }));
 
-vi.mock("../src/codex-session.js", () => ({
-  CodexSessionService: { create: sessionState.create },
+vi.mock("../src/claude-session.js", () => ({
+  ClaudeSessionService: { create: sessionState.create },
 }));
 
 import { SessionRegistry } from "../src/session-registry.js";
 
-const config: CodyConfig = {
+const config: ClaudyConfig = {
   telegramBotToken: "bot-token",
   telegramApiRoot: "https://api.telegram.org",
   telegramLocalMode: false,
@@ -52,11 +52,11 @@ const config: CodyConfig = {
   workspace: "/workspace/base",
   approvedDirectories: ["/workspace"],
   maxFileSize: 20 * 1024 * 1024,
-  codexApiKey: "codex-key",
-  codexModel: "gpt-5.6",
-  codexSandboxMode: "workspace-write",
-  codexApprovalPolicy: "never",
-  maxParallelCodexTasks: 2,
+  claudeApiKey: "claude-key",
+  claudeModel: "gpt-5.6",
+  claudeSandboxMode: "workspace-write",
+  claudeApprovalPolicy: "never",
+  maxParallelClaudeTasks: 2,
 };
 
 function createSession(info: {
@@ -84,7 +84,7 @@ describe("SessionRegistry", () => {
     fsState.files.clear();
     fsState.directories.clear();
     sessionState.create.mockReset();
-    sessionState.create.mockImplementation(async (_config: CodyConfig, options?: {
+    sessionState.create.mockImplementation(async (_config: ClaudyConfig, options?: {
       workspace?: string;
       resumeThreadId?: string;
     }) => createSession({
@@ -107,7 +107,7 @@ describe("SessionRegistry", () => {
   });
 
   it("restores persisted thread metadata without old control settings", async () => {
-    const persistPath = path.join(config.workspace, ".cody-tgbot", "contexts.json");
+    const persistPath = path.join(config.workspace, ".claudy-tgbot", "contexts.json");
     fsState.files.set(persistPath, JSON.stringify([{
       contextKey: "123",
       threadId: "thread-a",
@@ -145,7 +145,7 @@ describe("SessionRegistry", () => {
     registry.updateMetadata("123", session as never);
 
     const saved = JSON.parse(fsState.files.get(
-      path.join(config.workspace, ".cody-tgbot", "contexts.json"),
+      path.join(config.workspace, ".claudy-tgbot", "contexts.json"),
     ) ?? "[]") as Array<Record<string, unknown>>;
     expect(saved[0]).toMatchObject({
       contextKey: "123",
@@ -155,12 +155,12 @@ describe("SessionRegistry", () => {
     expect(saved[0]).not.toHaveProperty("model");
     expect(saved[0]).not.toHaveProperty("reasoningEffort");
     expect(fsState.files.get(
-      path.join(config.workspace, ".cody-tgbot", "contexts.json.bak"),
+      path.join(config.workspace, ".claudy-tgbot", "contexts.json.bak"),
     )).toBeDefined();
   });
 
   it("restores context metadata from backup when the main file is corrupted", async () => {
-    const persistPath = path.join(config.workspace, ".cody-tgbot", "contexts.json");
+    const persistPath = path.join(config.workspace, ".claudy-tgbot", "contexts.json");
     fsState.files.set(persistPath, "{broken");
     fsState.files.set(`${persistPath}.bak`, JSON.stringify([{
       contextKey: "123",
@@ -186,18 +186,18 @@ describe("SessionRegistry", () => {
     const session = await registry.getOrCreate("123") as ReturnType<typeof createSession>;
     session.setInfo({
       threadId: null,
-      pendingInitialContext: "project_id: cody-tgbot",
+      pendingInitialContext: "project_id: claudy-tgbot",
     });
 
     registry.updateMetadata("123", session as never);
 
     const saved = JSON.parse(fsState.files.get(
-      path.join(config.workspace, ".cody-tgbot", "contexts.json"),
+      path.join(config.workspace, ".claudy-tgbot", "contexts.json"),
     ) ?? "[]") as Array<Record<string, unknown>>;
     expect(saved[0]).toMatchObject({
       contextKey: "123",
       threadId: null,
-      pendingInitialContext: "project_id: cody-tgbot",
+      pendingInitialContext: "project_id: claudy-tgbot",
     });
     expect(saved[0]).not.toHaveProperty("projectId");
   });

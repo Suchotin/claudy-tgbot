@@ -338,7 +338,7 @@ export class ManagedBotService {
     await chmod(projectDirectory, 0o700);
     const target = path.join(projectDirectory, `${botId}.env`);
     const contents = [
-      "# Managed by cody-tgbot. Do not print or commit this file.",
+      "# Managed by claudy-tgbot. Do not print or commit this file.",
       `TELEGRAM_BOT_TOKEN=${token}`,
       `TELEGRAM_BOT_ID=${botId}`,
       ...(username ? [`TELEGRAM_BOT_USERNAME=${username}`] : []),

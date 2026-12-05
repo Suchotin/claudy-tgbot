@@ -6,7 +6,7 @@ import type { AutomationExecution, AutomationRecord } from "./automation-types.j
 import { formatAutomationDate } from "./automation-format.js";
 import { automationDisplayTimezone } from "./automation-schedule.js";
 import { renderAutomations } from "./bot-ui.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudyConfig } from "./config.js";
 import { contextKeyFromCtx } from "./context-key.js";
 import { escapeHTML } from "./format.js";
 import type { ProjectStore } from "./project-store.js";
@@ -14,7 +14,7 @@ import type { SessionRegistry } from "./session-registry.js";
 
 export interface AutomationUiOptions {
   bot: Bot<Context>;
-  config: CodyConfig;
+  config: ClaudyConfig;
   registry: SessionRegistry;
   projectStore: ProjectStore;
   store: AutomationStore;

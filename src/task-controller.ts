@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import { outboxPath } from "./attachments.js";
-import type { CodexPromptInput, CodexSessionService } from "./codex-session.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudePromptInput, ClaudeSessionService } from "./claude-session.js";
+import type { ClaudyConfig } from "./config.js";
 import { contextKeyFromCtx, parseContextKey, type TelegramContextKey } from "./context-key.js";
 import type { ManagedBotService } from "./managed-bots.js";
 import { ProjectWorkLock } from "./project-work-lock.js";
@@ -29,7 +29,7 @@ import {
 
 export type ContextSession = {
   contextKey: TelegramContextKey;
-  session: CodexSessionService;
+  session: ClaudeSessionService;
 };
 
 export type EnqueuePromptOptions = {
@@ -46,7 +46,7 @@ export { buildRestartRecoveryInput } from "./task-recovery.js";
 
 type PendingQueuedPrompt = {
   job: RuntimeJob;
-  session: CodexSessionService;
+  session: ClaudeSessionService;
 };
 
 type BusyState = { processing: boolean; transcribing: boolean };
@@ -54,13 +54,13 @@ type BusyState = { processing: boolean; transcribing: boolean };
 type BatchedUserInput = {
   origin: { updateId: number; privateChat: boolean };
   replyContext?: Context;
-  session: CodexSessionService;
-  userInput: Promise<CodexPromptInput | undefined>;
+  session: ClaudeSessionService;
+  userInput: Promise<ClaudePromptInput | undefined>;
   options?: EnqueuePromptOptions;
 };
 
 type ResolvedBatchedUserInput = Omit<BatchedUserInput, "userInput"> & {
-  userInput: CodexPromptInput;
+  userInput: ClaudePromptInput;
 };
 
 type PendingUserInputBatch = {
@@ -91,14 +91,14 @@ export class TaskController {
 
   constructor(
     private readonly bot: Bot<Context>,
-    private readonly config: CodyConfig,
+    private readonly config: ClaudyConfig,
     private readonly registry: SessionRegistry,
     managedBots?: ManagedBotService,
     runtimeJobs?: RuntimeJobStore,
     private readonly projectWorkLock = new ProjectWorkLock(),
   ) {
     this.interactions = new TelegramInteractionController(bot);
-    this.runtimeJobs = runtimeJobs ?? new RuntimeJobStore(`${config.workspace}/.cody-tgbot/runtime`);
+    this.runtimeJobs = runtimeJobs ?? new RuntimeJobStore(`${config.workspace}/.claudy-tgbot/runtime`);
     this.runner = new TaskRunner({
       bot,
       config,
@@ -112,7 +112,7 @@ export class TaskController {
       interactions: this.interactions,
     });
     this.scheduler = new TaskScheduler({
-      maxParallel: config.maxParallelCodexTasks,
+      maxParallel: config.maxParallelClaudeTasks,
       onTaskError: (error, task) => {
         if (this.shuttingDown) return;
         console.error(`Queued Claude task ${task.id} failed for ${task.contextKey}:`, error);
@@ -213,7 +213,7 @@ export class TaskController {
   async getSession(
     contextKey: TelegramContextKey,
     options?: { deferThreadStart?: boolean },
-  ): Promise<CodexSessionService> {
+  ): Promise<ClaudeSessionService> {
     return this.registry.getOrCreate(contextKey, options);
   }
 
@@ -221,8 +221,8 @@ export class TaskController {
     ctx: Context,
     contextKey: TelegramContextKey,
     chatId: TelegramChatId,
-    session: CodexSessionService,
-    userInput: CodexPromptInput,
+    session: ClaudeSessionService,
+    userInput: ClaudePromptInput,
     options?: EnqueuePromptOptions,
   ): Promise<TaskReceipt> {
     return this.enqueueFromOrigin(
@@ -243,8 +243,8 @@ export class TaskController {
     ctx: Context,
     contextKey: TelegramContextKey,
     chatId: TelegramChatId,
-    session: CodexSessionService,
-    userInput: CodexPromptInput,
+    session: ClaudeSessionService,
+    userInput: ClaudePromptInput,
     options?: EnqueuePromptOptions,
   ): Promise<void> {
     this.enqueueUserInputFromOrigin(
@@ -265,8 +265,8 @@ export class TaskController {
     origin: { updateId: number; privateChat: boolean },
     contextKey: TelegramContextKey,
     chatId: TelegramChatId,
-    session: CodexSessionService,
-    userInput: CodexPromptInput,
+    session: ClaudeSessionService,
+    userInput: ClaudePromptInput,
     options?: EnqueuePromptOptions,
     replyContext?: Context,
   ): void {
@@ -286,8 +286,8 @@ export class TaskController {
     origin: { updateId: number; privateChat: boolean },
     contextKey: TelegramContextKey,
     chatId: TelegramChatId,
-    session: CodexSessionService,
-    userInput: Promise<CodexPromptInput | undefined>,
+    session: ClaudeSessionService,
+    userInput: Promise<ClaudePromptInput | undefined>,
     options?: EnqueuePromptOptions,
     replyContext?: Context,
     maxWaitMs = Number.POSITIVE_INFINITY,
@@ -323,8 +323,8 @@ export class TaskController {
     origin: { updateId: number; privateChat: boolean },
     contextKey: TelegramContextKey,
     chatId: TelegramChatId,
-    session: CodexSessionService,
-    userInput: CodexPromptInput,
+    session: ClaudeSessionService,
+    userInput: ClaudePromptInput,
     options?: EnqueuePromptOptions,
     replyContext?: Context,
   ): Promise<TaskReceipt> {
@@ -459,7 +459,7 @@ export class TaskController {
 
   private scheduleJob(
     job: RuntimeJob,
-    session: CodexSessionService,
+    session: ClaudeSessionService,
     recovering: boolean,
   ): TaskReceipt {
     return this.scheduler.enqueue(job.contextKey, async () => this.projectWorkLock.runExclusive(job.workspace, async () => {
@@ -590,8 +590,8 @@ export class TaskController {
 function mergeBatchedUserInputs(items: ResolvedBatchedUserInput[]): {
   origin: { updateId: number; privateChat: boolean };
   replyContext?: Context;
-  session: CodexSessionService;
-  userInput: CodexPromptInput;
+  session: ClaudeSessionService;
+  userInput: ClaudePromptInput;
   options: EnqueuePromptOptions;
 } {
   const latest = items.at(-1)!;
@@ -628,7 +628,7 @@ function mergeBatchedUserInputs(items: ResolvedBatchedUserInput[]): {
     },
     replyContext: latest.replyContext,
     session: items[0]!.session,
-    userInput: mergeCodexPromptInputs(normalizedInputs),
+    userInput: mergeClaudePromptInputs(normalizedInputs),
     options: {
       turnId: outputItem?.options?.turnId ?? items.find((item) => item.options?.turnId)?.options?.turnId,
       outDir: selectedOutDir,
@@ -639,7 +639,7 @@ function mergeBatchedUserInputs(items: ResolvedBatchedUserInput[]): {
   };
 }
 
-export function mergeCodexPromptInputs(inputs: CodexPromptInput[]): CodexPromptInput {
+export function mergeClaudePromptInputs(inputs: ClaudePromptInput[]): ClaudePromptInput {
   if (inputs.length === 1) return inputs[0]!;
   const text = inputs
     .map((input) => typeof input === "string" ? input : input.text)

@@ -17,8 +17,8 @@ describe("AutomationToolRuntime", () => {
   };
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-automation-tools-test-"));
-    workspace = path.join(root, "cody");
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-automation-tools-test-"));
+    workspace = path.join(root, "claudy");
     await mkdir(workspace);
     automationStore = new AutomationStore(path.join(root, "automations.db"));
     projectStore = new ProjectStore({
@@ -36,9 +36,9 @@ describe("AutomationToolRuntime", () => {
 
   it("creates an automation only for an existing project and captures its dialog", async () => {
     await projectStore.create({
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
-      description: "Telegram-интерфейс для Codex",
+      description: "Telegram-интерфейс для Claude",
       workspace,
     });
     const runtime = new AutomationToolRuntime({
@@ -50,7 +50,7 @@ describe("AutomationToolRuntime", () => {
     });
     const response = await runtime.handle(toolCall({
       action: "create",
-      project_id: "cody",
+      project_id: "claudy",
       name: "Недельный обзор",
       description: "По пятницам собирает важные изменения проекта и молчит без новостей",
       instruction: "Изучи изменения проекта за неделю и подготовь короткий отчёт.",
@@ -62,7 +62,7 @@ describe("AutomationToolRuntime", () => {
     expect(JSON.parse(response.text)).toMatchObject({ success: true, done: true });
     expect(automationStore.list()).toEqual([
       expect.objectContaining({
-        projectId: "cody",
+        projectId: "claudy",
         contextKey: "100:7",
         chatId: 100,
         messageThreadId: 7,
@@ -75,9 +75,9 @@ describe("AutomationToolRuntime", () => {
 
   it("returns the available projects instead of creating an unbound automation", async () => {
     await projectStore.create({
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
-      description: "Telegram-интерфейс для Codex",
+      description: "Telegram-интерфейс для Claude",
       workspace,
     });
     const runtime = new AutomationToolRuntime({
@@ -100,7 +100,7 @@ describe("AutomationToolRuntime", () => {
     expect(response.success).toBe(false);
     expect(JSON.parse(response.text)).toMatchObject({
       success: false,
-      projects: [{ id: "cody", name: "Клоди" }],
+      projects: [{ id: "claudy", name: "Клоди" }],
     });
     expect(automationStore.list()).toHaveLength(0);
   });

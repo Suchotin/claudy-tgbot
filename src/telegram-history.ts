@@ -137,26 +137,41 @@ export class TelegramHistoryToolRuntime {
   }
 }
 
+const TELEGRAM_HISTORY_REQUIRED_ENV = [
+  "TELEGRAM_HISTORY_PYTHON",
+  "TELEGRAM_HISTORY_SCRIPT",
+  "TELEGRAM_HISTORY_SOURCE_ENV",
+  "TELEGRAM_HISTORY_SESSION",
+  "TELEGRAM_HISTORY_DOWNLOAD_DIR",
+] as const;
+
+/** Read-only Telethon history needs an own reader script; every path must be set explicitly. */
 export function telegramHistoryEnabled(): boolean {
-  return process.env.TELEGRAM_HISTORY_ENABLED?.trim().toLowerCase() === "true";
+  if (process.env.TELEGRAM_HISTORY_ENABLED?.trim().toLowerCase() !== "true") return false;
+  const missing = TELEGRAM_HISTORY_REQUIRED_ENV.filter((key) => !process.env[key]?.trim());
+  if (missing.length > 0) {
+    console.warn(`Telegram history disabled: set ${missing.join(", ")}`);
+    return false;
+  }
+  return true;
 }
 
 export function telegramHistoryOptionsFromEnvironment(options: {
   ownerUserId: number;
   resolveContext: TelegramHistoryToolOptions["resolveContext"];
 }): TelegramHistoryToolOptions {
+  const env = (key: (typeof TELEGRAM_HISTORY_REQUIRED_ENV)[number]): string => {
+    const value = process.env[key]?.trim();
+    if (!value) throw new Error(`${key} is not set`);
+    return value;
+  };
   return {
     ...options,
-    pythonPath: process.env.TELEGRAM_HISTORY_PYTHON?.trim()
-      || "/opt/cody-telegram-reader/.venv/bin/python",
-    scriptPath: process.env.TELEGRAM_HISTORY_SCRIPT?.trim()
-      || "/opt/cody-telegram-reader/reader.py",
-    sourceEnvPath: process.env.TELEGRAM_HISTORY_SOURCE_ENV?.trim()
-      || "/opt/bankrollo-wallpaper/.env",
-    sessionPath: process.env.TELEGRAM_HISTORY_SESSION?.trim()
-      || "/opt/cody-telegram-reader/state/artemiy.session",
-    downloadDirectory: process.env.TELEGRAM_HISTORY_DOWNLOAD_DIR?.trim()
-      || "/opt/cody-telegram-reader/downloads",
+    pythonPath: env("TELEGRAM_HISTORY_PYTHON"),
+    scriptPath: env("TELEGRAM_HISTORY_SCRIPT"),
+    sourceEnvPath: env("TELEGRAM_HISTORY_SOURCE_ENV"),
+    sessionPath: env("TELEGRAM_HISTORY_SESSION"),
+    downloadDirectory: env("TELEGRAM_HISTORY_DOWNLOAD_DIR"),
   };
 }
 

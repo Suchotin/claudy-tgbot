@@ -7,9 +7,9 @@ import type { Context } from "grammy";
 import { outboxPath } from "../src/attachments.js";
 import { AutomationRunner } from "../src/automation-runner.js";
 import { AutomationStore } from "../src/automation-store.js";
-import type { CodexSessionCallbacks, CodexSessionService } from "../src/codex-session.js";
-import { CodexSessionService as CodexSession } from "../src/codex-session.js";
-import type { CodyConfig } from "../src/config.js";
+import type { ClaudeSessionCallbacks, ClaudeSessionService } from "../src/claude-session.js";
+import { ClaudeSessionService as ClaudeSession } from "../src/claude-session.js";
+import type { ClaudyConfig } from "../src/config.js";
 import type { ProjectToolRuntime } from "../src/project-tools.js";
 import { ProjectStore } from "../src/project-store.js";
 import { ProjectWorkLock } from "../src/project-work-lock.js";
@@ -21,8 +21,8 @@ describe("AutomationRunner", () => {
   let projectStore: ProjectStore;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-automation-runner-test-"));
-    workspace = path.join(root, "cody");
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-automation-runner-test-"));
+    workspace = path.join(root, "claudy");
     await mkdir(workspace);
     automationStore = new AutomationStore(path.join(root, "automations.db"));
     projectStore = new ProjectStore({
@@ -30,7 +30,7 @@ describe("AutomationRunner", () => {
       approvedDirectories: [root],
     });
     await projectStore.create({
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
       description: "Telegram-интерфейс",
       workspace,
@@ -46,7 +46,7 @@ describe("AutomationRunner", () => {
 
   it("runs in an isolated session and returns the result to the originating topic", async () => {
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Недельный обзор",
       description: "Собирает важные изменения",
       instruction: "Собери итоги.",
@@ -58,13 +58,13 @@ describe("AutomationRunner", () => {
     }, new Date("2026-08-07T12:00:00.000Z"));
     const [claim] = automationStore.claimDue(new Date("2026-08-07T12:01:00.000Z"));
     const dispose = vi.fn();
-    vi.spyOn(CodexSession, "create").mockResolvedValue({
-      prompt: vi.fn(async (_input, callbacks: CodexSessionCallbacks) => {
+    vi.spyOn(ClaudeSession, "create").mockResolvedValue({
+      prompt: vi.fn(async (_input, callbacks: ClaudeSessionCallbacks) => {
         callbacks.onAgentMessageComplete?.("final-1", "Проект в порядке", "final_answer");
         callbacks.onAgentEnd("completed");
       }),
       dispose,
-    } as unknown as CodexSessionService);
+    } as unknown as ClaudeSessionService);
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 1 }),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
@@ -99,7 +99,7 @@ describe("AutomationRunner", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-07T12:00:00.000Z"));
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Долгая проверка",
       description: "Проверяет проект",
       instruction: "Проверь проект.",
@@ -110,11 +110,11 @@ describe("AutomationRunner", () => {
     });
     const claim = automationStore.claimNow(automation.id);
     const abort = vi.fn().mockResolvedValue(undefined);
-    const createSession = vi.spyOn(CodexSession, "create").mockResolvedValue({
+    const createSession = vi.spyOn(ClaudeSession, "create").mockResolvedValue({
       prompt: vi.fn(() => new Promise<void>(() => {})),
       abort,
       dispose: vi.fn(),
-    } as unknown as CodexSessionService);
+    } as unknown as ClaudeSessionService);
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 10 }),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
@@ -149,7 +149,7 @@ describe("AutomationRunner", () => {
 
   it("pauses an automation when its project disappears", async () => {
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка проекта",
       description: "Проверяет проект",
       instruction: "Проверь проект.",
@@ -159,7 +159,7 @@ describe("AutomationRunner", () => {
       chatId: 100,
     });
     const claim = automationStore.claimNow(automation.id);
-    await rm(path.join(root, "projects", "cody"), { recursive: true, force: true });
+    await rm(path.join(root, "projects", "claudy"), { recursive: true, force: true });
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 20 }),
     } as unknown as Context["api"];
@@ -187,7 +187,7 @@ describe("AutomationRunner", () => {
 
   it("pauses a one-shot that is more than a day late", async () => {
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Старый запуск",
       description: "Должен был выполниться один раз",
       instruction: "Выполни действие.",
@@ -199,7 +199,7 @@ describe("AutomationRunner", () => {
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 30 }),
     } as unknown as Context["api"];
-    const createSession = vi.spyOn(CodexSession, "create");
+    const createSession = vi.spyOn(ClaudeSession, "create");
     const runner = new AutomationRunner({
       api,
       config: config(root),
@@ -220,7 +220,7 @@ describe("AutomationRunner", () => {
 
   it("stops a run waiting for its project without counting a failure", async () => {
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Остановка",
       description: "Проверяет остановку",
       instruction: "Работай долго.",
@@ -263,7 +263,7 @@ describe("AutomationRunner", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-07T12:00:00.000Z"));
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Временный сбой",
       description: "Проверяет безопасный повтор",
       instruction: "Проверь проект.",
@@ -272,16 +272,16 @@ describe("AutomationRunner", () => {
       chatId: 100,
     });
     const claim = automationStore.claimNow(automation.id, new Date(), "runner");
-    const createSession = vi.spyOn(CodexSession, "create")
+    const createSession = vi.spyOn(ClaudeSession, "create")
       .mockRejectedValueOnce(new Error("429 too many requests"))
       .mockRejectedValueOnce(new Error("service unavailable"))
       .mockResolvedValue({
-        prompt: vi.fn(async (_input, callbacks: CodexSessionCallbacks) => {
+        prompt: vi.fn(async (_input, callbacks: ClaudeSessionCallbacks) => {
           callbacks.onAgentMessageComplete?.("final", "Всё работает", "final_answer");
           callbacks.onAgentEnd("completed");
         }),
         dispose: vi.fn(),
-      } as unknown as CodexSessionService);
+      } as unknown as ClaudeSessionService);
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 50 }),
       sendChatAction: vi.fn().mockResolvedValue(undefined),
@@ -313,7 +313,7 @@ describe("AutomationRunner", () => {
 
   it("pauses immediately when Claude configuration is invalid", async () => {
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Сломанная авторизация",
       description: "Проверяет preflight ошибок запуска",
       instruction: "Проверь проект.",
@@ -322,7 +322,7 @@ describe("AutomationRunner", () => {
       chatId: 100,
     });
     const claim = automationStore.claimNow(automation.id, new Date(), "runner");
-    const createSession = vi.spyOn(CodexSession, "create")
+    const createSession = vi.spyOn(ClaudeSession, "create")
       .mockRejectedValue(new Error("invalid API key"));
     const api = {
       sendRichMessage: vi.fn().mockResolvedValue({ message_id: 55 }),
@@ -350,7 +350,7 @@ describe("AutomationRunner", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-07T12:00:00.000Z"));
     const automation = automationStore.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Файлы",
       description: "Отправляет два файла",
       instruction: "Собери файлы.",
@@ -407,7 +407,7 @@ describe("AutomationRunner", () => {
   });
 });
 
-function config(root: string): CodyConfig {
+function config(root: string): ClaudyConfig {
   return {
     telegramBotToken: "token",
     telegramApiRoot: "https://api.telegram.org",
@@ -417,9 +417,9 @@ function config(root: string): CodyConfig {
     workspace: root,
     approvedDirectories: [root],
     maxFileSize: 20 * 1024 * 1024,
-    codexSandboxMode: "workspace-write",
-    codexApprovalPolicy: "never",
-    maxParallelCodexTasks: 2,
+    claudeSandboxMode: "workspace-write",
+    claudeApprovalPolicy: "never",
+    maxParallelClaudeTasks: 2,
     automationTimezone: "Europe/Moscow",
     automationMinIntervalMinutes: 15,
     maxActiveAutomations: 20,

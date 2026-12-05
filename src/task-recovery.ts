@@ -2,11 +2,11 @@ import { rm, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import type { CodexPromptInput } from "./codex-session.js";
+import type { ClaudePromptInput } from "./claude-session.js";
 import type { RuntimeJob } from "./runtime-jobs.js";
 import { isWithinDirectory } from "./security.js";
 
-export function buildRestartRecoveryInput(job: RuntimeJob): CodexPromptInput {
+export function buildRestartRecoveryInput(job: RuntimeJob): ClaudePromptInput {
   const recoveryText = [
     "[Системное событие Клоди]",
     "Процесс Клоди перезапустился во время выполнения текущей задачи.",
@@ -65,11 +65,11 @@ function isSafeCleanupTarget(
 ): boolean {
   if (!target || target === path.parse(target).root) return false;
   const runtimeRoots = [workspace, runtimeWorkspace]
-    .map((root) => path.join(root, ".cody-tgbot"));
+    .map((root) => path.join(root, ".claudy-tgbot"));
   if (runtimeRoots.some((root) => isWithinDirectory(target, root))) return true;
   const resolved = path.resolve(target);
   return path.dirname(resolved) === path.resolve(tmpdir())
-    && path.basename(resolved).startsWith("cody-tgbot-file-");
+    && path.basename(resolved).startsWith("claudy-tgbot-file-");
 }
 
 function isNotFound(error: unknown): boolean {

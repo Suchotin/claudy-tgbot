@@ -5,12 +5,12 @@ import { InputFile, type Context } from "grammy";
 
 import { collectArtifactReport, formatArtifactSummary } from "./artifacts.js";
 import type { AutomationStore } from "./automation-store.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudyConfig } from "./config.js";
 import { sendTextMessage, type TelegramChatId } from "./telegram-api.js";
 
 export async function deliverArtifacts(
   api: Context["api"],
-  config: CodyConfig,
+  config: ClaudyConfig,
   chatId: TelegramChatId,
   outDir: string,
   messageThreadId?: number,
@@ -50,7 +50,7 @@ export async function deliverArtifacts(
 
 export async function deliverAutomationArtifacts(
   api: Context["api"],
-  config: CodyConfig,
+  config: ClaudyConfig,
   store: AutomationStore,
   executionId: string,
   runnerId: string,

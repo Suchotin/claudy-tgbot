@@ -4,7 +4,7 @@ import path from "node:path";
 
 import type { Bot, Context } from "grammy";
 
-import type { CodyConfig } from "../src/config.js";
+import type { ClaudyConfig } from "../src/config.js";
 import { MediaGroupController } from "../src/media-groups.js";
 import type { TaskController } from "../src/task-controller.js";
 
@@ -13,8 +13,8 @@ describe("MediaGroupController", () => {
   let controller: MediaGroupController;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-media-groups-"));
-    const config: CodyConfig = {
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-media-groups-"));
+    const config: ClaudyConfig = {
       telegramBotToken: "token",
       telegramApiRoot: "https://api.telegram.org",
       telegramLocalMode: false,
@@ -23,9 +23,9 @@ describe("MediaGroupController", () => {
       workspace: root,
       approvedDirectories: [root],
       maxFileSize: 20 * 1024 * 1024,
-      codexSandboxMode: "workspace-write",
-      codexApprovalPolicy: "never",
-      maxParallelCodexTasks: 2,
+      claudeSandboxMode: "workspace-write",
+      claudeApprovalPolicy: "never",
+      maxParallelClaudeTasks: 2,
     };
     controller = new MediaGroupController(
       { api: {} } as Bot<Context>,
@@ -45,7 +45,7 @@ describe("MediaGroupController", () => {
     controller.dispose();
 
     const state = JSON.parse(await readFile(
-      path.join(root, ".cody-tgbot", "runtime", "media-groups.json"),
+      path.join(root, ".claudy-tgbot", "runtime", "media-groups.json"),
       "utf8",
     ));
 

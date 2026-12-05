@@ -1,8 +1,8 @@
-import { readCodexStatus, renderCodexStatus } from "../src/codex-status.js";
-import type { CodyConfig } from "../src/config.js";
+import { readClaudeStatus, renderClaudeStatus } from "../src/claude-status.js";
+import type { ClaudyConfig } from "../src/config.js";
 
 describe("Claude status", () => {
-  const config: CodyConfig = {
+  const config: ClaudyConfig = {
     telegramBotToken: "token",
     telegramApiRoot: "https://api.telegram.org",
     telegramLocalMode: false,
@@ -11,9 +11,9 @@ describe("Claude status", () => {
     workspace: "/workspace",
     approvedDirectories: ["/workspace"],
     maxFileSize: 20 * 1024 * 1024,
-    codexSandboxMode: "danger-full-access",
-    codexApprovalPolicy: "never",
-    maxParallelCodexTasks: 2,
+    claudeSandboxMode: "danger-full-access",
+    claudeApprovalPolicy: "never",
+    maxParallelClaudeTasks: 2,
     automationTimezone: "Europe/Moscow",
   };
 
@@ -43,7 +43,7 @@ describe("Claude status", () => {
       },
     }));
 
-    const status = await readCodexStatus(
+    const status = await readClaudeStatus(
       config,
       { threadId: "4eed6077-caa6-416f-a5d4-3408f221e1ca", workspace: "/workspace" },
       {
@@ -57,7 +57,7 @@ describe("Claude status", () => {
       },
       readSnapshot as never,
     );
-    const rendered = renderCodexStatus(status);
+    const rendered = renderClaudeStatus(status);
 
     expect(readSnapshot).toHaveBeenCalledWith("/workspace");
     expect(rendered.html).toContain("Статус Claude");
@@ -73,7 +73,7 @@ describe("Claude status", () => {
   });
 
   it("shows durable automation scheduler health", () => {
-    const rendered = renderCodexStatus({
+    const rendered = renderClaudeStatus({
       model: "claude-opus-5-5",
       threadId: null,
       workspace: "/workspace",
@@ -100,27 +100,27 @@ describe("Claude status", () => {
   });
 
   it("keeps session status useful when account limits are unavailable", async () => {
-    const status = await readCodexStatus(
+    const status = await readClaudeStatus(
       config,
       { threadId: null, workspace: "/workspace" },
       {},
       vi.fn().mockRejectedValue(new Error("offline")),
     );
 
-    const rendered = renderCodexStatus(status);
+    const rendered = renderClaudeStatus(status);
     expect(rendered.plain).toContain("по умолчанию Claude Code");
     expect(rendered.plain).toContain("Данные о лимитах недоступны.");
   });
 
   it("shows a separately pinned automation model", async () => {
-    const status = await readCodexStatus(
-      { ...config, codexModel: "opus", automationModel: "haiku" },
+    const status = await readClaudeStatus(
+      { ...config, claudeModel: "opus", automationModel: "haiku" },
       { threadId: null, workspace: "/workspace" },
       {},
       vi.fn().mockResolvedValue({ usage: null }),
     );
 
-    expect(renderCodexStatus(status).plain).toContain(
+    expect(renderClaudeStatus(status).plain).toContain(
       "Автоматизации: haiku · Europe/Moscow",
     );
   });

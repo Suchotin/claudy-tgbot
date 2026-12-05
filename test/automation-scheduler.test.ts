@@ -12,7 +12,7 @@ describe("AutomationScheduler", () => {
   beforeEach(async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-07T12:00:00.000Z"));
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-automation-scheduler-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-automation-scheduler-test-"));
     store = new AutomationStore(path.join(root, "automations.db"));
   });
 
@@ -24,7 +24,7 @@ describe("AutomationScheduler", () => {
 
   it("fires a due job once and persists its result", async () => {
     const automation = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка",
       description: "Проверяет проект",
       instruction: "Проверь проект.",
@@ -71,7 +71,7 @@ describe("AutomationScheduler", () => {
 
   it("keeps due work unclaimed while account-backed launches are disabled", async () => {
     const automation = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Отложенная проверка",
       description: "Ждёт входа",
       instruction: "Проверь проект.",
@@ -97,7 +97,7 @@ describe("AutomationScheduler", () => {
 
   it("lets only one scheduler instance claim work", async () => {
     store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка аренды",
       description: "Проверяет один планировщик",
       instruction: "Проверь проект.",

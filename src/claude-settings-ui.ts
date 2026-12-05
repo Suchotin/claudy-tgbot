@@ -2,11 +2,13 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import type { AutomationScheduler } from "./automation-scheduler.js";
 import {
-  findFastServiceTier,
-  type CodexModelOption,
-  type CodexPreferences,
-} from "./codex-preferences.js";
-import { renderCodexStatus } from "./codex-status.js";
+  EFFORT_LEVELS,
+  effortDescription,
+  effortLabel,
+  type ClaudeModelOption,
+  type ClaudePreferences,
+} from "./claude-preferences.js";
+import { renderClaudeStatus } from "./claude-status.js";
 import { contextKeyFromCtx } from "./context-key.js";
 import { escapeHTML } from "./format.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -18,7 +20,7 @@ type ShowTextScreen = (
   keyboard: InlineKeyboard,
 ) => Promise<void>;
 
-export function registerCodexSettingsUi(options: {
+export function registerClaudeSettingsUi(options: {
   bot: Bot<Context>;
   registry: SessionRegistry;
   automationScheduler?: AutomationScheduler;
@@ -28,8 +30,8 @@ export function registerCodexSettingsUi(options: {
 
   const load = async (ctx: Context): Promise<{
     contextKey: NonNullable<ReturnType<typeof contextKeyFromCtx>>;
-    preferences: CodexPreferences;
-    models: CodexModelOption[];
+    preferences: ClaudePreferences;
+    models: ClaudeModelOption[];
   } | null> => {
     const contextKey = contextKeyFromCtx(ctx);
     if (!contextKey) return null;
@@ -44,31 +46,31 @@ export function registerCodexSettingsUi(options: {
     const state = await load(ctx);
     if (!state) return;
     const selected = selectedModel(state.models, state.preferences);
-    const fast = selected && findFastServiceTier(selected);
-    const fastAvailable = Boolean(fast);
-    const fastEnabled = state.preferences.serviceTier === fast?.id;
     const auth = await registry.auth.read().catch(() => null);
     const lines = [
       "<b>Настройки</b>",
       "",
       `Модель: ${escapeHTML(selected?.displayName ?? state.preferences.model ?? "по умолчанию")}`,
-      `Рассуждения: ${escapeHTML(effortLabel(state.preferences.reasoningEffort ?? selected?.defaultReasoningEffort))}`,
-      `Быстрый режим: ${fastAvailable ? (fastEnabled ? "включён" : "выключен") : "недоступен"}`,
+      `Рассуждения: ${escapeHTML(effortLabel(state.preferences.reasoningEffort))}`,
+      `Сначала план: ${state.preferences.planMode ? "включено" : "выключено"}`,
       `Доступ: ${accessLabel(state.preferences)}`,
       `Аккаунт: ${accountLabel(auth)}`,
     ];
     const keyboard = new InlineKeyboard()
-      .text({ text: "Аккаунт", style: "primary" }, "settings:account")
-      .row()
-      .text({ text: "Статус", style: "primary" }, "settings:status")
-      .row()
       .text({ text: "Модель", style: "primary" }, "settings:model")
-      .row()
       .text({ text: "Рассуждения", style: "primary" }, "settings:effort")
       .row()
-      .text({ text: "Быстрый режим", style: "primary" }, "settings:fast")
+      .text(
+        state.preferences.planMode
+          ? { text: "📝 Сначала план · вкл", style: "success" }
+          : "📝 Сначала план · выкл",
+        "settings:plan:toggle",
+      )
       .row()
       .text({ text: "Доступ", style: "primary" }, "settings:access")
+      .text({ text: "Статус", style: "primary" }, "settings:status")
+      .row()
+      .text("Аккаунт", "settings:account")
       .row()
       .text("Назад", "menu:home");
     await showTextScreen(ctx, lines.join("\n"), stripHtml(lines.join("\n")), keyboard);
@@ -85,7 +87,7 @@ export function registerCodexSettingsUi(options: {
     await ctx.answerCallbackQuery();
     const status = await registry.readStatus(contextKey);
     if (automationScheduler) status.automationHealth = automationScheduler.getHealth();
-    const rendered = renderCodexStatus(status);
+    const rendered = renderClaudeStatus(status);
     const keyboard = new InlineKeyboard().text("Назад", "menu:settings");
     await showTextScreen(ctx, rendered.html, rendered.plain, keyboard);
   });
@@ -121,11 +123,7 @@ export function registerCodexSettingsUi(options: {
       await ctx.answerCallbackQuery({ text: "Модель больше недоступна" }).catch(() => {});
       return;
     }
-    await registry.setPreferences(state.contextKey, {
-      model: model.model,
-      reasoningEffort: model.defaultReasoningEffort,
-      serviceTier: model.defaultServiceTier,
-    });
+    await registry.setPreferences(state.contextKey, { model: model.model });
     await ctx.answerCallbackQuery({ text: `Выбрана ${model.displayName}` });
     await showRoot(ctx);
   });
@@ -133,106 +131,34 @@ export function registerCodexSettingsUi(options: {
   bot.callbackQuery("settings:effort", async (ctx) => {
     const state = await load(ctx);
     if (!state) return;
-    const model = selectedModel(state.models, state.preferences);
     await ctx.answerCallbackQuery();
-    const keyboard = new InlineKeyboard();
-    for (const option of model?.supportedReasoningEfforts ?? []) {
-      const active = option.reasoningEffort
-        === (state.preferences.reasoningEffort ?? model?.defaultReasoningEffort);
-      const label = effortLabel(option.reasoningEffort);
-      keyboard.text(
-        active ? { text: `${label} · выбрано`, style: "primary" } : label,
-        `settings:effort:set:${option.reasoningEffort}`,
-      ).row();
-    }
-    keyboard.text("Назад", "menu:settings");
-    await showTextScreen(
-      ctx,
-      "<b>Рассуждения</b>\n\nЧем выше уровень, тем дольше и внимательнее Клоди думает",
-      "Рассуждения\n\nЧем выше уровень, тем дольше и внимательнее Клоди думает",
-      keyboard,
-    );
+    const view = renderEffortScreen(state.models, state.preferences);
+    await showTextScreen(ctx, view.html, stripHtml(view.html), view.keyboard);
   });
 
-  bot.callbackQuery(/^settings:effort:set:([a-z0-9_-]+)$/, async (ctx) => {
+  bot.callbackQuery(/^settings:effort:set:([a-z]+)$/, async (ctx) => {
     const state = await load(ctx);
-    const model = state && selectedModel(state.models, state.preferences);
     const effort = ctx.match?.[1];
-    if (!state || !effort || !model?.supportedReasoningEfforts.some((item) => item.reasoningEffort === effort)) {
+    const model = state ? selectedModel(state.models, state.preferences) : undefined;
+    const supported = effortOptions(model);
+    if (!state || !effort || (effort !== "default" && !supported.includes(effort))) {
       await ctx.answerCallbackQuery({ text: "Этот уровень недоступен" }).catch(() => {});
       return;
     }
-    await registry.setPreferences(state.contextKey, { reasoningEffort: effort });
-    await ctx.answerCallbackQuery({ text: `Рассуждения: ${effortLabel(effort)}` });
+    await registry.setPreferences(state.contextKey, { reasoningEffort: effort === "default" ? "" : effort });
+    await ctx.answerCallbackQuery({ text: `Рассуждения: ${effortLabel(effort === "default" ? undefined : effort)}` });
     await showRoot(ctx);
   });
 
-  bot.callbackQuery("settings:fast", async (ctx) => {
+  bot.callbackQuery("settings:plan:toggle", async (ctx) => {
     const state = await load(ctx);
-    const model = state && selectedModel(state.models, state.preferences);
     if (!state) return;
-    const fast = model && findFastServiceTier(model);
-    const available = Boolean(fast);
-    const enabled = state.preferences.serviceTier === fast?.id;
-    await ctx.answerCallbackQuery();
-    const keyboard = new InlineKeyboard();
-    if (available) {
-      keyboard
-        .text(
-          enabled ? { text: "Включён · выбрано", style: "primary" } : "Включить",
-          "settings:fast:set:on",
-        )
-        .row()
-        .text(
-          !enabled ? { text: "Выключен · выбрано", style: "primary" } : "Выключить",
-          "settings:fast:set:off",
-        )
-        .row();
-    }
-    keyboard.text("Назад", "menu:settings");
-    await showTextScreen(
-      ctx,
-      available
-        ? "<b>Быстрый режим</b>\n\nУскоряет ответы модели и расходует лимит быстрее"
-        : "<b>Быстрый режим</b>\n\nДля выбранной модели он недоступен",
-      available
-        ? "Быстрый режим\n\nУскоряет ответы модели и расходует лимит быстрее"
-        : "Быстрый режим\n\nДля выбранной модели он недоступен",
-      keyboard,
-    );
-  });
-
-  bot.callbackQuery(/^settings:fast:set:(on|off)$/, async (ctx) => {
-    const state = await load(ctx);
-    const model = state && selectedModel(state.models, state.preferences);
-    const fast = model && findFastServiceTier(model);
-    if (!state || !model || !fast) {
-      await ctx.answerCallbackQuery({ text: "Для этой модели быстрый режим недоступен" }).catch(() => {});
-      return;
-    }
-    const enabled = ctx.match?.[1] === "on";
-    await registry.setPreferences(state.contextKey, {
-      serviceTier: enabled ? fast.id : model.defaultServiceTier,
+    const planMode = !state.preferences.planMode;
+    await registry.setPreferences(state.contextKey, { planMode });
+    await ctx.answerCallbackQuery({
+      text: planMode ? "Сначала план: Claude пришлёт план на подтверждение" : "Сначала план: выключено",
     });
-    await ctx.answerCallbackQuery({ text: enabled ? "Быстрый режим включён" : "Быстрый режим выключен" });
-    const keyboard = new InlineKeyboard()
-      .text(
-        enabled ? { text: "Включён · выбрано", style: "primary" } : "Включить",
-        "settings:fast:set:on",
-      )
-      .row()
-      .text(
-        !enabled ? { text: "Выключен · выбрано", style: "primary" } : "Выключить",
-        "settings:fast:set:off",
-      )
-      .row()
-      .text("Назад", "menu:settings");
-    await showTextScreen(
-      ctx,
-      "<b>Быстрый режим</b>\n\nУскоряет ответы модели и расходует лимит быстрее",
-      "Быстрый режим\n\nУскоряет ответы модели и расходует лимит быстрее",
-      keyboard,
-    );
+    await showRoot(ctx);
   });
 
   bot.callbackQuery("settings:access", async (ctx) => {
@@ -268,7 +194,7 @@ export function registerCodexSettingsUi(options: {
     const state = await load(ctx);
     if (!state) return;
     const key = ctx.match?.[1];
-    const patch: Partial<CodexPreferences> = key === "readonly"
+    const patch: Partial<ClaudePreferences> = key === "readonly"
       ? { sandboxMode: "read-only", approvalPolicy: "never" }
       : key === "full"
         ? { sandboxMode: "danger-full-access", approvalPolicy: "never" }
@@ -290,33 +216,54 @@ function accountLabel(state: Awaited<ReturnType<SessionRegistry["auth"]["read"]>
   return state.account ? "ChatGPT" : "готов";
 }
 
-function selectedModel(models: CodexModelOption[], preferences: CodexPreferences): CodexModelOption | undefined {
+/** Effort screen: every level the selected model supports, plus Claude Code's default. */
+export function renderEffortScreen(
+  models: ClaudeModelOption[],
+  preferences: ClaudePreferences,
+): { html: string; keyboard: InlineKeyboard } {
+  const model = selectedModel(models, preferences);
+  const current = preferences.reasoningEffort || "default";
+  const keyboard = new InlineKeyboard();
+  for (const level of ["default", ...effortOptions(model)]) {
+    const label = level === "default" ? "По умолчанию" : effortLabel(level);
+    keyboard.text(
+      level === current ? { text: `${label} · выбрано`, style: "primary" } : label,
+      `settings:effort:set:${level}`,
+    ).row();
+  }
+  keyboard.text("Назад", "menu:settings");
+  const descriptions = effortOptions(model)
+    .map((level) => `<b>${escapeHTML(effortLabel(level))}</b> — ${escapeHTML(effortDescription(level))}`);
+  const html = [
+    "<b>Рассуждения</b>",
+    "",
+    "Насколько глубоко Claude думает перед ответом и между шагами. Выше — внимательнее, но дольше и дороже по лимиту.",
+    "",
+    ...descriptions,
+    "",
+    "Быстро сменить: <code>/effort high</code>",
+  ].join("\n");
+  return { html, keyboard };
+}
+
+export function effortOptions(model: ClaudeModelOption | undefined): string[] {
+  const supported = model?.supportedReasoningEfforts.map((item) => item.reasoningEffort) ?? [];
+  return supported.length > 0 ? supported : [...EFFORT_LEVELS];
+}
+
+function selectedModel(models: ClaudeModelOption[], preferences: ClaudePreferences): ClaudeModelOption | undefined {
   return models.find((model) => model.model === preferences.model)
     ?? models.find((model) => model.isDefault)
     ?? models[0];
 }
 
-function effortLabel(value: string | undefined): string {
-  const labels: Record<string, string> = {
-    none: "Без рассуждений",
-    minimal: "Минимальные",
-    low: "Низкие",
-    medium: "Средние",
-    high: "Высокие",
-    xhigh: "Очень высокие",
-    max: "Максимальные",
-    ultra: "Ультра",
-  };
-  return value ? labels[value] ?? value : "по умолчанию";
-}
-
-function accessKey(preferences: CodexPreferences): "readonly" | "auto" | "full" {
+function accessKey(preferences: ClaudePreferences): "readonly" | "auto" | "full" {
   if (preferences.sandboxMode === "read-only") return "readonly";
   if (preferences.sandboxMode === "danger-full-access") return "full";
   return "auto";
 }
 
-function accessLabel(preferences: CodexPreferences): string {
+function accessLabel(preferences: ClaudePreferences): string {
   const key = accessKey(preferences);
   return key === "readonly" ? "только чтение" : key === "full" ? "полный" : "автоматически";
 }

@@ -91,7 +91,7 @@ describe("Telegram message context", () => {
           id: 999,
           is_bot: true,
           first_name: "Клоди",
-          username: "cody_manager_bot",
+          username: "claudy_manager_bot",
         },
         text: "Буду трактовать это как правило поведения.",
         reply_to_message: undefined,
@@ -101,7 +101,7 @@ describe("Telegram message context", () => {
     const result = withTelegramMessageContext(message.text!, message);
 
     expect(result).toContain("[Контекст ответа в Telegram]");
-    expect(result).toContain("Автор: Клоди (@cody_manager_bot) [бот]");
+    expect(result).toContain("Автор: Клоди (@claudy_manager_bot) [бот]");
     expect(result).toContain("Буду трактовать это как правило поведения.");
     expect(result).toContain("[Сообщение пользователя]\nДа бля не про это");
   });
@@ -136,7 +136,7 @@ describe("Telegram message context", () => {
           id: 999,
           is_bot: true,
           first_name: "Клоди",
-          username: "cody_manager_bot",
+          username: "claudy_manager_bot",
         },
         rich_message: {
           blocks: [

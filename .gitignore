@@ -2,8 +2,8 @@ node_modules/
 dist/
 *.tgz
 .env
-.cody-tgbot/
-.telecodex/
+.claudy-tgbot/
+.teleclaude/
 workspaces/
 aero-kart/
 runtime/

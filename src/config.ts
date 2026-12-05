@@ -3,10 +3,10 @@ import path from "node:path";
 
 import { requireWithinAnyDirectory } from "./security.js";
 
-export type CodexSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
-export type CodexApprovalPolicy = "never" | "on-request" | "on-failure" | "untrusted";
+export type ClaudeSandboxMode = "read-only" | "workspace-write" | "danger-full-access";
+export type ClaudeApprovalPolicy = "never" | "on-request" | "on-failure" | "untrusted";
 
-export interface CodyConfig {
+export interface ClaudyConfig {
   telegramBotToken: string;
   telegramApiRoot: string;
   telegramLocalMode: boolean;
@@ -16,8 +16,8 @@ export interface CodyConfig {
   workspace: string;
   approvedDirectories: string[];
   maxFileSize: number;
-  codexApiKey?: string;
-  codexModel?: string;
+  claudeApiKey?: string;
+  claudeModel?: string;
   automationModel?: string;
   automationTimezone: string;
   automationMinIntervalMinutes: number;
@@ -30,12 +30,12 @@ export interface CodyConfig {
   videoAnalysisPublicBaseUrl: string;
   videoAnalysisAuditPath: string;
   mediaTranscriptionAuditPath: string;
-  codexSandboxMode: CodexSandboxMode;
-  codexApprovalPolicy: CodexApprovalPolicy;
-  maxParallelCodexTasks: number;
+  claudeSandboxMode: ClaudeSandboxMode;
+  claudeApprovalPolicy: ClaudeApprovalPolicy;
+  maxParallelClaudeTasks: number;
 }
 
-export function loadConfig(): CodyConfig {
+export function loadConfig(): ClaudyConfig {
   loadEnvFile(path.resolve(process.cwd(), ".env"));
 
   const telegramBotToken = requireEnv("TELEGRAM_BOT_TOKEN");
@@ -55,13 +55,11 @@ export function loadConfig(): CodyConfig {
     telegramLocalMode ? 2 * 1024 * 1024 * 1024 : 20 * 1024 * 1024,
   );
   // Claude Code reads ANTHROPIC_API_KEY itself; the bot only shows that a key is used.
-  const codexApiKey = optionalString(process.env.ANTHROPIC_API_KEY);
-  const codexModel = optionalString(process.env.CLAUDE_MODEL) ?? optionalString(process.env.CODEX_MODEL);
-  const automationModel = optionalString(process.env.CLAUDE_AUTOMATION_MODEL)
-    ?? optionalString(process.env.CODEX_AUTOMATION_MODEL)
-    ?? codexModel;
+  const claudeApiKey = optionalString(process.env.ANTHROPIC_API_KEY);
+  const claudeModel = optionalString(process.env.CLAUDE_MODEL);
+  const automationModel = optionalString(process.env.CLAUDE_AUTOMATION_MODEL) ?? claudeModel;
   const automationTimezone = parseTimezone(
-    optionalString(process.env.CODY_TIMEZONE) ?? "Europe/Moscow",
+    optionalString(process.env.CLAUDY_TIMEZONE) ?? "Europe/Moscow",
   );
   const automationMinIntervalMinutes = parsePositiveIntEnv(
     optionalString(process.env.AUTOMATION_MIN_INTERVAL_MINUTES),
@@ -81,35 +79,32 @@ export function loadConfig(): CodyConfig {
     optionalString(process.env.OPENROUTER_VIDEOTOOL_API_URL) ?? "https://openrouter.ai/api/v1",
     "OPENROUTER_VIDEOTOOL_API_URL",
   );
-  const videoAnalysisModel = optionalString(process.env.CODY_VIDEO_ANALYSIS_MODEL)
+  const videoAnalysisModel = optionalString(process.env.CLAUDY_VIDEO_ANALYSIS_MODEL)
     ?? "qwen/qwen3.7-flash";
-  const videoAnalysisPublicRoot = path.resolve(
-    optionalString(process.env.CODY_VIDEO_ANALYSIS_PUBLIC_ROOT)
-      ?? "/var/www/tematumanov.ru/.cody-video-analysis",
-  );
-  const videoAnalysisPublicBaseUrl = parseHttpsUrl(
-    optionalString(process.env.CODY_VIDEO_ANALYSIS_PUBLIC_BASE_URL)
-      ?? "https://tematumanov.ru/.cody-video-analysis",
-    "CODY_VIDEO_ANALYSIS_PUBLIC_BASE_URL",
-  );
+  // Video analysis publishes the file at a public HTTPS URL for OpenRouter;
+  // both settings are required once a key is configured.
+  const videoAnalysisPublicRootRaw = optionalString(process.env.CLAUDY_VIDEO_ANALYSIS_PUBLIC_ROOT);
+  const videoAnalysisPublicBaseUrlRaw = optionalString(process.env.CLAUDY_VIDEO_ANALYSIS_PUBLIC_BASE_URL);
+  if (openRouterVideoToolApiKey && (!videoAnalysisPublicRootRaw || !videoAnalysisPublicBaseUrlRaw)) {
+    throw new Error(
+      "OPENROUTER_VIDEOTOOL_API_KEY requires CLAUDY_VIDEO_ANALYSIS_PUBLIC_ROOT and CLAUDY_VIDEO_ANALYSIS_PUBLIC_BASE_URL",
+    );
+  }
+  const videoAnalysisPublicRoot = path.resolve(videoAnalysisPublicRootRaw ?? path.join(workspace, ".claudy-tgbot", "video-public"));
+  const videoAnalysisPublicBaseUrl = videoAnalysisPublicBaseUrlRaw
+    ? parseHttpsUrl(videoAnalysisPublicBaseUrlRaw, "CLAUDY_VIDEO_ANALYSIS_PUBLIC_BASE_URL")
+    : "";
   const videoAnalysisAuditPath = path.resolve(
-    optionalString(process.env.CODY_VIDEO_ANALYSIS_AUDIT_PATH)
-      ?? path.join(workspace, ".cody-tgbot", "video-analysis.jsonl"),
+    optionalString(process.env.CLAUDY_VIDEO_ANALYSIS_AUDIT_PATH)
+      ?? path.join(workspace, ".claudy-tgbot", "video-analysis.jsonl"),
   );
   const mediaTranscriptionAuditPath = path.resolve(
-    optionalString(process.env.CODY_MEDIA_TRANSCRIPTION_AUDIT_PATH)
-      ?? path.join(workspace, ".cody-tgbot", "media-transcription.jsonl"),
+    optionalString(process.env.CLAUDY_MEDIA_TRANSCRIPTION_AUDIT_PATH)
+      ?? path.join(workspace, ".claudy-tgbot", "media-transcription.jsonl"),
   );
-  const codexSandboxMode = parseSandboxMode(
-    optionalString(process.env.CLAUDE_SANDBOX_MODE) ?? optionalString(process.env.CODEX_SANDBOX_MODE),
-  );
-  const codexApprovalPolicy = parseApprovalPolicy(
-    optionalString(process.env.CLAUDE_APPROVAL_POLICY) ?? optionalString(process.env.CODEX_APPROVAL_POLICY),
-  );
-  const maxParallelCodexTasks = parsePositiveIntEnv(
-    optionalString(process.env.MAX_PARALLEL_TASKS) ?? optionalString(process.env.MAX_PARALLEL_CODEX_TASKS),
-    2,
-  );
+  const claudeSandboxMode = parseSandboxMode(optionalString(process.env.CLAUDE_SANDBOX_MODE));
+  const claudeApprovalPolicy = parseApprovalPolicy(optionalString(process.env.CLAUDE_APPROVAL_POLICY));
+  const maxParallelClaudeTasks = parsePositiveIntEnv(optionalString(process.env.MAX_PARALLEL_TASKS), 2);
 
   return {
     telegramBotToken,
@@ -121,8 +116,8 @@ export function loadConfig(): CodyConfig {
     workspace,
     approvedDirectories,
     maxFileSize,
-    codexApiKey,
-    codexModel,
+    claudeApiKey,
+    claudeModel,
     automationModel,
     automationTimezone,
     automationMinIntervalMinutes,
@@ -135,22 +130,22 @@ export function loadConfig(): CodyConfig {
     videoAnalysisPublicBaseUrl,
     videoAnalysisAuditPath,
     mediaTranscriptionAuditPath,
-    codexSandboxMode,
-    codexApprovalPolicy,
-    maxParallelCodexTasks,
+    claudeSandboxMode,
+    claudeApprovalPolicy,
+    maxParallelClaudeTasks,
   };
 }
 
 /**
  * Workspace is derived automatically:
- * - CODY_WORKSPACE (or legacy CODEX_WORKSPACE) when set
+ * - CLAUDY_WORKSPACE when set
  * - APPROVED_DIRECTORY / first APPROVED_DIRECTORIES entry when set
  * - the first approved directory
  */
 function resolveWorkspace(approvedDirectories: string[]): string {
-  const explicit = optionalString(process.env.CODY_WORKSPACE) ?? optionalString(process.env.CODEX_WORKSPACE);
+  const explicit = optionalString(process.env.CLAUDY_WORKSPACE);
   if (explicit) {
-    return requireWithinAnyDirectory(explicit, approvedDirectories, "CODY_WORKSPACE");
+    return requireWithinAnyDirectory(explicit, approvedDirectories, "CLAUDY_WORKSPACE");
   }
 
   if (optionalString(process.env.APPROVED_DIRECTORY) || optionalString(process.env.APPROVED_DIRECTORIES)) {
@@ -224,7 +219,7 @@ function parseTimezone(value: string): string {
     new Intl.DateTimeFormat("ru-RU", { timeZone: value }).format(new Date());
     return value;
   } catch {
-    throw new Error(`Invalid CODY_TIMEZONE: ${value}`);
+    throw new Error(`Invalid CLAUDY_TIMEZONE: ${value}`);
   }
 }
 
@@ -340,12 +335,12 @@ function parseHttpsUrl(raw: string, envName: string): string {
   return parsed.toString().replace(/\/$/u, "");
 }
 
-function parseSandboxMode(raw: string | undefined): CodexSandboxMode {
+function parseSandboxMode(raw: string | undefined): ClaudeSandboxMode {
   if (!raw) {
     return "workspace-write";
   }
 
-  if (!isCodexSandboxMode(raw)) {
+  if (!isClaudeSandboxMode(raw)) {
     console.warn(
       `Invalid CLAUDE_SANDBOX_MODE value: "${raw}". Expected one of: read-only, workspace-write, danger-full-access. Falling back to "workspace-write".`,
     );
@@ -355,14 +350,14 @@ function parseSandboxMode(raw: string | undefined): CodexSandboxMode {
   return raw;
 }
 
-function parseApprovalPolicy(raw: string | undefined): CodexApprovalPolicy {
+function parseApprovalPolicy(raw: string | undefined): ClaudeApprovalPolicy {
   if (!raw) {
     // In "auto" access Claude's classifier approves routine actions and the
     // rest is confirmed in Telegram.
     return "on-request";
   }
 
-  if (!isCodexApprovalPolicy(raw)) {
+  if (!isClaudeApprovalPolicy(raw)) {
     console.warn(
       `Invalid CLAUDE_APPROVAL_POLICY value: "${raw}". Expected one of: never, on-request, on-failure, untrusted. Falling back to "on-request".`,
     );
@@ -372,10 +367,10 @@ function parseApprovalPolicy(raw: string | undefined): CodexApprovalPolicy {
   return raw;
 }
 
-function isCodexSandboxMode(value: string): value is CodexSandboxMode {
+function isClaudeSandboxMode(value: string): value is ClaudeSandboxMode {
   return value === "read-only" || value === "workspace-write" || value === "danger-full-access";
 }
 
-function isCodexApprovalPolicy(value: string): value is CodexApprovalPolicy {
+function isClaudeApprovalPolicy(value: string): value is ClaudeApprovalPolicy {
   return value === "never" || value === "on-request" || value === "on-failure" || value === "untrusted";
 }

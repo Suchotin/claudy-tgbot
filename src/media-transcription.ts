@@ -80,7 +80,7 @@ export class MediaTranscriptionRuntime {
         throw new Error("Медиафайл превышает допустимый размер");
       }
 
-      temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "cody-transcribe-"));
+      temporaryDirectory = await mkdtemp(path.join(os.tmpdir(), "claudy-transcribe-"));
       const normalizedPath = path.join(temporaryDirectory, "audio.mp3");
       await (this.options.normalize ?? normalizeMedia)(sourcePath, normalizedPath);
       const normalizedInfo = await stat(normalizedPath);

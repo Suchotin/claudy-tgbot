@@ -116,7 +116,7 @@ describe("work status formatting", () => {
       message as typeof COMMAND_COMPLETED_MESSAGES[number],
     ))).toBe(true);
     expect(COMMAND_COMPLETED_MESSAGES[0]).toBe("Команда выполнена");
-    expect(formatToolLifecycleText("search:latest Codex release", "running")).toBe("Ищу информацию");
+    expect(formatToolLifecycleText("search:latest Claude release", "running")).toBe("Ищу информацию");
     expect(formatToolLifecycleText("file_change", "completed")).toBe("Работа с файлами завершена");
     expect(formatToolLifecycleText("mcp:server/unknown_tool", "completed")).toBe(
       "Инструмент закончил работу",

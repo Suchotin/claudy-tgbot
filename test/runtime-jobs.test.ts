@@ -8,7 +8,7 @@ describe("RuntimeJobStore", () => {
   let root: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-runtime-jobs-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-runtime-jobs-"));
   });
 
   afterEach(async () => {
@@ -78,7 +78,7 @@ function createJob(): RuntimeJob {
     updateId: 100,
     privateChat: true,
     turnId: "turn-1",
-    outDir: "/workspace/.cody-tgbot/turns/turn-1/out",
+    outDir: "/workspace/.claudy-tgbot/turns/turn-1/out",
     resumeThreadId: "thread-1",
   };
 }

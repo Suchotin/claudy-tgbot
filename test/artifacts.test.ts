@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { collectArtifactReport, ensureOutDir, formatArtifactSummary } from "../src/artifacts.js";
 
 describe("ensureOutDir", () => {
-  const testDir = path.join(tmpdir(), `cody-tgbot-art-${randomUUID()}`);
+  const testDir = path.join(tmpdir(), `claudy-tgbot-art-${randomUUID()}`);
 
   afterEach(async () => {
     await rm(testDir, { recursive: true, force: true }).catch(() => {});
@@ -21,7 +21,7 @@ describe("ensureOutDir", () => {
 });
 
 describe("collectArtifactReport", () => {
-  const testDir = path.join(tmpdir(), `cody-tgbot-collect-${randomUUID()}`);
+  const testDir = path.join(tmpdir(), `claudy-tgbot-collect-${randomUUID()}`);
 
   afterEach(async () => {
     await rm(testDir, { recursive: true, force: true }).catch(() => {});
@@ -76,7 +76,7 @@ describe("collectArtifactReport", () => {
   });
 
   it("does not collect symbolic links", async () => {
-    const outside = path.join(tmpdir(), `cody-tgbot-secret-${randomUUID()}.txt`);
+    const outside = path.join(tmpdir(), `claudy-tgbot-secret-${randomUUID()}.txt`);
     mkdirSync(testDir, { recursive: true });
     writeFileSync(outside, "secret");
     symlinkSync(outside, path.join(testDir, "report.txt"));

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { chmod, mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 
-import type { CodexPromptInput } from "./codex-session.js";
+import type { ClaudePromptInput } from "./claude-session.js";
 import type { TelegramContextKey } from "./context-key.js";
 
 type RuntimeJobStatus = "queued" | "running";
@@ -12,7 +12,7 @@ export interface RuntimeJob {
   status: RuntimeJobStatus;
   contextKey: TelegramContextKey;
   chatId: number;
-  userInput: CodexPromptInput;
+  userInput: ClaudePromptInput;
   displayText: string;
   workspace: string;
   createdAt: string;
@@ -146,7 +146,7 @@ function isRuntimeJob(value: unknown): value is RuntimeJob {
     && typeof job.createdAt === "string"
     && typeof job.updateId === "number"
     && typeof job.privateChat === "boolean"
-    && isCodexPromptInput(job.userInput)
+    && isClaudePromptInput(job.userInput)
     && isOptionalString(job.turnId)
     && isOptionalString(job.outDir)
     && isOptionalString(job.resumeThreadId)
@@ -157,10 +157,10 @@ function isRuntimeJob(value: unknown): value is RuntimeJob {
   );
 }
 
-function isCodexPromptInput(value: unknown): value is CodexPromptInput {
+function isClaudePromptInput(value: unknown): value is ClaudePromptInput {
   if (typeof value === "string") return true;
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const input = value as Exclude<CodexPromptInput, string>;
+  const input = value as Exclude<ClaudePromptInput, string>;
   return (
     isOptionalString(input.text)
     && isOptionalString(input.stagedFileInstructions)

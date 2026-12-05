@@ -5,13 +5,15 @@ import { buildOutputInstructions, outboxPath } from "./attachments.js";
 import { ensureOutDir } from "./artifacts.js";
 import {
   type AgentMessagePhase,
-  type CodexPromptInput,
-  type CodexSessionCallbacks,
-  type CodexSessionService,
-} from "./codex-session.js";
-import type { CodyConfig } from "./config.js";
+  type ClaudePromptInput,
+  type ClaudeSessionCallbacks,
+  type ClaudeSessionService,
+} from "./claude-session.js";
+import type { ClaudyConfig } from "./config.js";
 import { parseContextKey, type TelegramContextKey } from "./context-key.js";
 import { dialogTitleSource } from "./dialog-title.js";
+import { rewindCallback, rewindTargets } from "./rewind-ui.js";
+import { buildTurnFooter, cachedClaudeUsage, mergeKeyboards, type TurnFooter } from "./turn-footer.js";
 import { friendlyErrorText } from "./error-messages.js";
 import { FinalAnswerStream } from "./final-answer-stream.js";
 import { escapeHTML, PREMIUM_EMOJI, renderPremiumEmojiMarkdown } from "./format.js";
@@ -26,7 +28,7 @@ import type { TelegramInteractionController } from "./telegram-interactions.js";
 
 export interface TaskRunnerOptions {
   bot: Bot<Context>;
-  config: CodyConfig;
+  config: ClaudyConfig;
   registry: SessionRegistry;
   runtimeJobs: RuntimeJobStore;
   managedBots?: ManagedBotService;
@@ -46,7 +48,7 @@ export class TaskRunner {
 
   async run(
     job: RuntimeJob,
-    session: CodexSessionService,
+    session: ClaudeSessionService,
     recovering: boolean,
   ): Promise<void> {
     const { contextKey, chatId } = job;
@@ -107,7 +109,7 @@ export class TaskRunner {
     const appendSteerWorklog = (): void => liveMessage.markSteered();
     this.activeSteerWorklogs.set(contextKey, appendSteerWorklog);
 
-    const callbacks: CodexSessionCallbacks = {
+    const callbacks: ClaudeSessionCallbacks = {
       onTextDelta: () => {},
       onAgentMessageDelta: (messageId, _delta, fullText, phase: AgentMessagePhase) => {
         if (phase === "final_answer") finalAnswer.update(fullText);
@@ -138,6 +140,14 @@ export class TaskRunner {
         liveMessage.setWaiting("approval");
         try {
           return await this.options.interactions.requestApproval(contextKey, chatId, method, params);
+        } finally {
+          liveMessage.resumeWorking();
+        }
+      },
+      onRequestPlanApproval: async (plan) => {
+        liveMessage.setWaiting("approval");
+        try {
+          return await this.options.interactions.requestPlanApproval(contextKey, chatId, plan);
         } finally {
           liveMessage.resumeWorking();
         }
@@ -173,9 +183,18 @@ export class TaskRunner {
       }
       finalized = true;
       await liveMessage.finish(interrupted);
-      const finalText = finalAnswer.getText().trim()
-        || (managedBotAction ? "Бот готов к созданию. Нажми кнопку ниже." : "");
-      const messageIds = await finalAnswer.deliver(finalText, managedBotAction?.keyboard);
+      const command = typeof job.userInput !== "string" && job.userInput.rawCommand
+        ? job.userInput.text?.trim().split(/\s+/u)[0]
+        : undefined;
+      const answer = finalAnswer.getText().trim()
+        || (managedBotAction ? "Бот готов к созданию. Нажми кнопку ниже." : "")
+        || (command && !interrupted ? `Готово: \`${command}\` выполнена.` : "");
+      const footer = answer ? await this.buildFooter(contextKey, session) : undefined;
+      const finalText = footer?.text ? `${answer}\n\n${footer.text}` : answer;
+      const messageIds = await finalAnswer.deliver(
+        finalText,
+        mergeKeyboards(managedBotAction?.keyboard, footer?.keyboard),
+      );
       const buttonMessageId = messageIds.at(-1);
       if (managedBotAction && buttonMessageId) {
         await this.options.managedBots?.markDelivered(managedBotAction.requestId, buttonMessageId);
@@ -217,9 +236,38 @@ export class TaskRunner {
     }
   }
 
+  /** Model, reasoning, context and limits under the answer, with «↩️ Откатить» when files changed. */
+  private async buildFooter(
+    contextKey: TelegramContextKey,
+    session: ClaudeSessionService,
+  ): Promise<TurnFooter | undefined> {
+    try {
+      const changes = session.getLastTurnChanges();
+      const usage = await cachedClaudeUsage();
+      const draft = buildTurnFooter({
+        status: session.getStatus(),
+        usage,
+        changedFiles: changes?.changedFiles ?? [],
+        timezone: this.options.config.automationTimezone,
+      });
+      if (!changes || draft.changedFiles.length === 0) return draft;
+      const id = rewindTargets.register(contextKey, { ...changes, changedFiles: draft.changedFiles });
+      return buildTurnFooter({
+        status: session.getStatus(),
+        usage,
+        changedFiles: draft.changedFiles,
+        rewindCallback: rewindCallback(id),
+        timezone: this.options.config.automationTimezone,
+      });
+    } catch (error) {
+      console.warn("Failed to build answer footer:", error instanceof Error ? error.message : String(error));
+      return undefined;
+    }
+  }
+
   private async ensureActiveThread(
     job: RuntimeJob,
-    session: CodexSessionService,
+    session: ClaudeSessionService,
   ): Promise<boolean> {
     if (session.hasActiveThread()) return true;
     try {
@@ -241,7 +289,7 @@ export class TaskRunner {
   }
 }
 
-function withOutputInstructions(input: CodexPromptInput, outDir: string): CodexPromptInput {
+function withOutputInstructions(input: ClaudePromptInput, outDir: string): ClaudePromptInput {
   const outputInstructions = buildOutputInstructions(outDir);
   if (typeof input === "string") return { text: input, stagedFileInstructions: outputInstructions };
   if (input.stagedFileInstructions?.includes(outDir)) return input;
@@ -261,6 +309,6 @@ function renderPromptFailure(accumulatedText: string, error: unknown): string {
     : `${marker} ${message}`;
 }
 
-function promptText(input: CodexPromptInput): string | undefined {
+function promptText(input: ClaudePromptInput): string | undefined {
   return typeof input === "string" ? input : input.text;
 }

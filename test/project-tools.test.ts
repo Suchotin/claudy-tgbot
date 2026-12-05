@@ -12,8 +12,8 @@ describe("ProjectToolRuntime", () => {
   let runtime: ProjectToolRuntime;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-project-tools-test-"));
-    workspace = path.join(root, "cody-app");
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-project-tools-test-"));
+    workspace = path.join(root, "claudy-app");
     await mkdir(workspace);
     store = new ProjectStore({
       rootDirectory: path.join(root, "registry"),
@@ -28,8 +28,7 @@ describe("ProjectToolRuntime", () => {
   });
 
   it("registers a project through a native dynamic tool call", async () => {
-    const schedule = vi.fn();
-    runtime = new ProjectToolRuntime(store, { schedule });
+    runtime = new ProjectToolRuntime(store);
     const result = await runtime.handle({
       threadId: "thread-1",
       turnId: "turn-1",
@@ -38,31 +37,23 @@ describe("ProjectToolRuntime", () => {
       tool: "project",
       arguments: {
         action: "create",
-        id: "cody-app",
+        id: "claudy-app",
         name: "Клоди",
-        description: "Удобный Telegram-интерфейс для Codex",
+        description: "Удобный Telegram-интерфейс для Claude",
         workspace,
-        avatar_brief: "Клоди управляет сообщениями и сервером из Telegram.",
       },
     });
 
     expect(result.success).toBe(true);
     expect(JSON.parse(result.text)).toMatchObject({ success: true, created: true });
-    expect(await store.get("cody-app")).toMatchObject({
-      name: "Клоди",
-      avatar: {
-        status: "pending",
-        brief: "Клоди управляет сообщениями и сервером из Telegram.",
-      },
-    });
-    expect(schedule).toHaveBeenCalledWith("cody-app");
+    expect(await store.get("claudy-app")).toMatchObject({ name: "Клоди", workspace });
   });
 
   it("stops memory retries after three failed batches in one turn", async () => {
     await store.create({
-      id: "cody-app",
+      id: "claudy-app",
       name: "Клоди",
-      description: "Удобный Telegram-интерфейс для Codex",
+      description: "Удобный Telegram-интерфейс для Claude",
       workspace,
     });
     const call = () => runtime.handle({
@@ -72,7 +63,7 @@ describe("ProjectToolRuntime", () => {
       namespace: null,
       tool: "project_memory",
       arguments: {
-        project_id: "cody-app",
+        project_id: "claudy-app",
         operations: [{ action: "add", content: "Переполнение ".repeat(30) }],
       },
     });

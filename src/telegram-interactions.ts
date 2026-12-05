@@ -4,7 +4,14 @@ import { InlineKeyboard, type Bot, type Context } from "grammy";
 
 import { contextKeyFromCtx, parseContextKey, type TelegramContextKey } from "./context-key.js";
 import { escapeHTML } from "./format.js";
-import { safeEditMessage, sendTextMessage, type TelegramChatId } from "./telegram-api.js";
+import {
+  safeEditMessage,
+  sendRichFinalMessage,
+  sendTextMessage,
+  splitRichMarkdownForTelegram,
+  type TelegramChatId,
+} from "./telegram-api.js";
+import type { PlanDecision } from "./claude-session.js";
 
 type UserInputOption = { label: string; description: string };
 type UserInputQuestion = {
@@ -41,7 +48,18 @@ type ApprovalPending = {
   resolve: (value: unknown) => void;
 };
 
-type PendingInteraction = UserInputPending | ApprovalPending;
+type PlanPending = {
+  kind: "plan";
+  id: string;
+  contextKey: TelegramContextKey;
+  chatId: TelegramChatId;
+  messageIds: number[];
+  feedbackPromptId?: number;
+  awaitingFeedback: boolean;
+  resolve: (value: PlanDecision) => void;
+};
+
+type PendingInteraction = UserInputPending | ApprovalPending | PlanPending;
 
 export class TelegramInteractionController {
   private readonly pending = new Map<string, PendingInteraction>();
@@ -50,7 +68,7 @@ export class TelegramInteractionController {
   constructor(private readonly bot: Bot<Context>) {}
 
   register(): void {
-    this.bot.callbackQuery(/^cody_int:([a-f0-9]{8}):(.*)$/, async (ctx) => {
+    this.bot.callbackQuery(/^claudy_int:([a-f0-9]{8}):(.*)$/, async (ctx) => {
       const id = ctx.match?.[1];
       const action = ctx.match?.[2];
       const interaction = id ? this.pending.get(id) : undefined;
@@ -61,6 +79,8 @@ export class TelegramInteractionController {
       }
       if (interaction.kind === "approval") {
         await this.answerApproval(ctx, interaction, action);
+      } else if (interaction.kind === "plan") {
+        await this.answerPlan(ctx, interaction, action);
       } else {
         await this.answerQuestion(ctx, interaction, action);
       }
@@ -70,6 +90,15 @@ export class TelegramInteractionController {
       const contextKey = contextKeyFromCtx(ctx);
       const id = contextKey ? this.customByContext.get(contextKey) : undefined;
       const interaction = id ? this.pending.get(id) : undefined;
+      if (contextKey && interaction?.kind === "plan" && interaction.awaitingFeedback) {
+        const feedback = ctx.message.text.trim();
+        if (!feedback || feedback.startsWith("/")) {
+          await next();
+          return;
+        }
+        await this.finishPlan(interaction, { decision: "revise", feedback });
+        return;
+      }
       if (!contextKey || !interaction || interaction.kind !== "input" || !interaction.awaitingCustom) {
         await next();
         return;
@@ -147,6 +176,93 @@ export class TelegramInteractionController {
     });
   }
 
+  /** Plan mode: show Claude's plan with «Выполнить / Поправить / Отмена». */
+  async requestPlanApproval(
+    contextKey: TelegramContextKey,
+    chatId: TelegramChatId,
+    plan: string,
+  ): Promise<PlanDecision> {
+    return new Promise<PlanDecision>((resolve) => {
+      const interaction: PlanPending = {
+        kind: "plan",
+        id: shortId(),
+        contextKey,
+        chatId,
+        messageIds: [],
+        awaitingFeedback: false,
+        resolve,
+      };
+      this.pending.set(interaction.id, interaction);
+      void this.showPlan(interaction, plan).catch(() => {
+        void this.finishPlan(interaction, { decision: "cancel" });
+      });
+    });
+  }
+
+  private async showPlan(interaction: PlanPending, plan: string): Promise<void> {
+    const keyboard = new InlineKeyboard()
+      .text({ text: "✅ Выполнить", style: "success" }, `claudy_int:${interaction.id}:plan_ok`)
+      .row()
+      .text("✏️ Поправить", `claudy_int:${interaction.id}:plan_edit`)
+      .text({ text: "❌ Отмена", style: "danger" }, `claudy_int:${interaction.id}:plan_cancel`);
+    const chunks = splitRichMarkdownForTelegram(`**📝 План Claude**\n\n${plan}`);
+    const messageThreadId = parseContextKey(interaction.contextKey).messageThreadId;
+    for (const [index, chunk] of chunks.entries()) {
+      const message = await sendRichFinalMessage(this.bot.api, interaction.chatId, chunk, {
+        messageThreadId,
+        replyMarkup: index === chunks.length - 1 ? keyboard : undefined,
+      });
+      interaction.messageIds.push(message.message_id);
+    }
+  }
+
+  private async answerPlan(ctx: Context, interaction: PlanPending, action: string): Promise<void> {
+    if (action === "plan_ok") {
+      await ctx.answerCallbackQuery({ text: "Выполняю план" }).catch(() => {});
+      await this.finishPlan(interaction, { decision: "approve" });
+      return;
+    }
+    if (action === "plan_cancel") {
+      await ctx.answerCallbackQuery({ text: "План отменён" }).catch(() => {});
+      await this.finishPlan(interaction, { decision: "cancel" });
+      return;
+    }
+    if (action === "plan_edit") {
+      interaction.awaitingFeedback = true;
+      this.customByContext.set(interaction.contextKey, interaction.id);
+      await ctx.answerCallbackQuery({ text: "Напиши, что поправить, следующим сообщением" }).catch(() => {});
+      await sendTextMessage(this.bot.api, interaction.chatId, "✏️ Напиши, что поправить в плане", {
+        messageThreadId: parseContextKey(interaction.contextKey).messageThreadId,
+      }).then((message) => {
+        interaction.feedbackPromptId = message.message_id;
+      }).catch(() => {});
+      return;
+    }
+    await ctx.answerCallbackQuery().catch(() => {});
+  }
+
+  private async finishPlan(interaction: PlanPending, decision: PlanDecision): Promise<void> {
+    if (!this.pending.delete(interaction.id)) return;
+    if (this.customByContext.get(interaction.contextKey) === interaction.id) {
+      this.customByContext.delete(interaction.contextKey);
+    }
+    // Keep the plan in the chat, only drop its buttons and the feedback prompt.
+    const last = interaction.messageIds.at(-1);
+    if (last !== undefined) {
+      await this.bot.api.editMessageReplyMarkup(interaction.chatId, last, { reply_markup: undefined }).catch(() => {});
+    }
+    if (interaction.feedbackPromptId !== undefined) {
+      await this.bot.api.deleteMessage(interaction.chatId, interaction.feedbackPromptId).catch(() => {});
+    }
+    const status = decision.decision === "approve"
+      ? "✅ План одобрен"
+      : decision.decision === "revise" ? "✏️ План отправлен на доработку" : "❌ План отменён";
+    await sendTextMessage(this.bot.api, interaction.chatId, status, {
+      messageThreadId: parseContextKey(interaction.contextKey).messageThreadId,
+    }).catch(() => {});
+    interaction.resolve(decision);
+  }
+
   private async showQuestion(interaction: UserInputPending): Promise<void> {
     const question = interaction.questions[interaction.questionIndex];
     if (!question) {
@@ -170,10 +286,10 @@ export class TelegramInteractionController {
     }
     const keyboard = new InlineKeyboard();
     question.options.forEach((option, index) => {
-      keyboard.text(option.label, `cody_int:${interaction.id}:o${index}`).row();
+      keyboard.text(option.label, `claudy_int:${interaction.id}:o${index}`).row();
     });
     if (question.isOther || question.options.length === 0) {
-      keyboard.text("Написать свой вариант", `cody_int:${interaction.id}:other`).row();
+      keyboard.text("Написать свой вариант", `claudy_int:${interaction.id}:other`).row();
     }
     const plain = stripHtml(lines.join("\n"));
     if (interaction.messageId) {
@@ -247,11 +363,11 @@ export class TelegramInteractionController {
       `<blockquote>${escapeHTML(limit(detail, 900))}</blockquote>`,
     ].join("\n");
     const keyboard = new InlineKeyboard()
-      .text({ text: "Разрешить один раз", style: "primary" }, `cody_int:${interaction.id}:once`)
+      .text({ text: "Разрешить один раз", style: "primary" }, `claudy_int:${interaction.id}:once`)
       .row()
-      .text("Разрешить для задачи", `cody_int:${interaction.id}:session`)
+      .text("Разрешить для задачи", `claudy_int:${interaction.id}:session`)
       .row()
-      .text({ text: "Отклонить", style: "danger" }, `cody_int:${interaction.id}:decline`);
+      .text({ text: "Отклонить", style: "danger" }, `claudy_int:${interaction.id}:decline`);
     const message = await sendTextMessage(this.bot.api, interaction.chatId, html, {
       fallbackText: `Клоди нужно разрешение\n\n${detail}`,
       replyMarkup: keyboard,

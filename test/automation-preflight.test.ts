@@ -15,7 +15,7 @@ describe("automation preflight", () => {
   });
 
   it("accepts a writable project and blocks a missing workspace", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cody-preflight-test-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "claudy-preflight-test-"));
     const workspace = path.join(root, "project");
     await mkdir(workspace);
     await expect(preflightAutomationWorkspace(workspace)).resolves.toBeUndefined();

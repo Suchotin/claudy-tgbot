@@ -1,5 +1,5 @@
-import type { CodexSessionInfo, CodexSessionStatus } from "./codex-session.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudeSessionInfo, ClaudeSessionStatus } from "./claude-session.js";
+import type { ClaudyConfig } from "./config.js";
 import type { AutomationSchedulerHealth } from "./automation-types.js";
 import { readClaudeUsage, withControlQuery, type ClaudeUsage } from "./claude-runtime.js";
 import { escapeHTML } from "./format.js";
@@ -18,7 +18,7 @@ interface RateLimitSnapshot {
   planType: string | null;
 }
 
-export interface CodexStatusData {
+export interface ClaudeStatusData {
   model: string;
   reasoningEffort?: string | null;
   serviceTier?: string | null;
@@ -26,16 +26,16 @@ export interface CodexStatusData {
   planType?: string;
   threadId: string | null;
   workspace: string;
-  sandboxMode: CodyConfig["codexSandboxMode"];
-  approvalPolicy: CodyConfig["codexApprovalPolicy"];
+  sandboxMode: ClaudyConfig["claudeSandboxMode"];
+  approvalPolicy: ClaudyConfig["claudeApprovalPolicy"];
   automationModel: string;
   automationTimezone: string;
-  tokenUsage?: CodexSessionStatus["tokenUsage"];
+  tokenUsage?: ClaudeSessionStatus["tokenUsage"];
   rateLimits: RateLimitSnapshot[];
   automationHealth?: AutomationSchedulerHealth;
 }
 
-export interface RenderedCodexStatus {
+export interface RenderedClaudeStatus {
   html: string;
   plain: string;
 }
@@ -59,24 +59,24 @@ export async function readClaudeStatusSnapshot(cwd?: string): Promise<ClaudeStat
   }), { cwd });
 }
 
-export async function readCodexStatus(
-  config: CodyConfig,
-  sessionInfo: CodexSessionInfo,
-  sessionStatus: CodexSessionStatus,
+export async function readClaudeStatus(
+  config: ClaudyConfig,
+  sessionInfo: ClaudeSessionInfo,
+  sessionStatus: ClaudeSessionStatus,
   readSnapshot: (cwd?: string) => Promise<ClaudeStatusSnapshot> = readClaudeStatusSnapshot,
-): Promise<CodexStatusData> {
+): Promise<ClaudeStatusData> {
   const snapshot = await readSnapshot(sessionInfo.workspace).catch(() => ({ usage: null }) as ClaudeStatusSnapshot);
   return {
-    model: sessionStatus.model ?? config.codexModel ?? DEFAULT_MODEL_LABEL,
+    model: sessionStatus.model ?? config.claudeModel ?? DEFAULT_MODEL_LABEL,
     reasoningEffort: sessionStatus.reasoningEffort,
     serviceTier: sessionStatus.serviceTier,
     ...(snapshot.authType ? { authType: snapshot.authType } : {}),
     ...(snapshot.planType ? { planType: snapshot.planType } : {}),
     threadId: sessionInfo.threadId,
     workspace: sessionInfo.workspace,
-    sandboxMode: config.codexSandboxMode,
-    approvalPolicy: config.codexApprovalPolicy,
-    automationModel: config.automationModel ?? config.codexModel ?? DEFAULT_MODEL_LABEL,
+    sandboxMode: config.claudeSandboxMode,
+    approvalPolicy: config.claudeApprovalPolicy,
+    automationModel: config.automationModel ?? config.claudeModel ?? DEFAULT_MODEL_LABEL,
     automationTimezone: config.automationTimezone,
     tokenUsage: sessionStatus.tokenUsage,
     rateLimits: claudeRateLimits(snapshot.usage),
@@ -124,7 +124,7 @@ export function claudeRateLimits(usage: ClaudeUsage | null): RateLimitSnapshot[]
   return snapshots.filter((limit) => limit.primary || limit.secondary);
 }
 
-export function renderCodexStatus(status: CodexStatusData): RenderedCodexStatus {
+export function renderClaudeStatus(status: ClaudeStatusData): RenderedClaudeStatus {
   const settings = [
     `<b>Модель:</b> ${escapeHTML(status.model)}${formatEffort(status.reasoningEffort)}`,
     `<b>Доступ:</b> ${escapeHTML(formatAccess(status.sandboxMode, status.approvalPolicy))}`,
@@ -171,7 +171,7 @@ export function renderCodexStatus(status: CodexStatusData): RenderedCodexStatus 
   return { html, plain };
 }
 
-function formatAutomationHealth(health: AutomationSchedulerHealth): RenderedCodexStatus {
+function formatAutomationHealth(health: AutomationSchedulerHealth): RenderedClaudeStatus {
   const state = health.status === "healthy"
     ? "работает"
     : health.status === "starting"
@@ -210,7 +210,7 @@ function formatRateLimit(limit: RateLimitSnapshot): string[] {
     });
 }
 
-function formatContext(tokenUsage: CodexSessionStatus["tokenUsage"]): string {
+function formatContext(tokenUsage: ClaudeSessionStatus["tokenUsage"]): string {
   if (!tokenUsage?.modelContextWindow) return "Появится после следующего ответа Claude.";
   const used = Math.min(tokenUsage.last.totalTokens, tokenUsage.modelContextWindow);
   const remaining = Math.max(0, tokenUsage.modelContextWindow - used);
@@ -246,8 +246,8 @@ function formatEffort(effort: string | null | undefined): string {
 }
 
 function formatAccess(
-  sandboxMode: CodyConfig["codexSandboxMode"],
-  approvalPolicy: CodyConfig["codexApprovalPolicy"],
+  sandboxMode: ClaudyConfig["claudeSandboxMode"],
+  approvalPolicy: ClaudyConfig["claudeApprovalPolicy"],
 ): string {
   const mode = {
     "read-only": "только чтение",

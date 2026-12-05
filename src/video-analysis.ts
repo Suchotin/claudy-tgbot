@@ -171,7 +171,7 @@ export class VideoAnalysisRuntime {
           headers: {
             authorization: `Bearer ${this.options.apiKey}`,
             "content-type": "application/json",
-            "x-title": "Cody private video analysis",
+            "x-title": "Claudy private video analysis",
           },
           body: JSON.stringify({
             model: this.options.model,
@@ -255,7 +255,7 @@ function readFiniteNumber(value: unknown): number | undefined {
 function safeError(error: unknown): string {
   return (error instanceof Error ? error.message : String(error))
     .replace(/Bearer\s+\S+/giu, "Bearer [redacted]")
-    .replace(/https:\/\/[^\s]+\.cody-video-analysis\/[^\s]+/giu, "[temporary-video-url]")
+    .replace(/https:\/\/[^\s]+\.claudy-video-analysis\/[^\s]+/giu, "[temporary-video-url]")
     .slice(0, 1_000);
 }
 

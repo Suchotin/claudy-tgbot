@@ -150,10 +150,10 @@ describe("bot-ui", () => {
 
   it("renders project automations as detailed single-column entries", () => {
     const project: ProjectRecord = {
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
       description: "Telegram-интерфейс",
-      workspace: "/workspace/cody",
+      workspace: "/workspace/claudy",
       services: [],
       urls: [],
       createdAt: "2026-08-07T12:00:00.000Z",
@@ -161,7 +161,7 @@ describe("bot-ui", () => {
     };
     const automation: AutomationRecord = {
       id: "auto-1234567890abcdef",
-      projectId: "cody",
+      projectId: "claudy",
       name: "Недельный обзор",
       description: "Собирает итоги",
       instruction: "Собери итоги.",
@@ -188,7 +188,7 @@ describe("bot-ui", () => {
     expect(view.text.plain).toContain("Автоматизации · Клоди");
     expect(view.keyboard.inline_keyboard[0]?.[0]).toMatchObject({
       text: "＋ Новая автоматизация",
-      callback_data: "automation:new:cody",
+      callback_data: "automation:new:claudy",
       style: "success",
     });
     expect(view.keyboard.inline_keyboard[1]?.[0]).toMatchObject({
@@ -198,7 +198,7 @@ describe("bot-ui", () => {
     });
     expect(view.keyboard.inline_keyboard.at(-1)?.[0]).toMatchObject({
       text: "Назад",
-      callback_data: "project:view:cody:0",
+      callback_data: "project:view:claudy:0",
     });
     for (const button of view.keyboard.inline_keyboard.flat()) {
       expect(Buffer.byteLength(button.callback_data ?? "", "utf8")).toBeLessThanOrEqual(64);
@@ -207,10 +207,10 @@ describe("bot-ui", () => {
 
   it("shows automation state in list buttons", () => {
     const project: ProjectRecord = {
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
       description: "Telegram-интерфейс",
-      workspace: "/workspace/cody",
+      workspace: "/workspace/claudy",
       services: [],
       urls: [],
       createdAt: "2026-08-07T12:00:00.000Z",
@@ -218,7 +218,7 @@ describe("bot-ui", () => {
     };
     const base: AutomationRecord = {
       id: "auto-1234567890abcdef",
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка",
       description: "Проверяет проект",
       instruction: "Проверь проект.",

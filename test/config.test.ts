@@ -11,27 +11,27 @@ const ENV_KEYS = [
   "TELEGRAM_OWNER_USER_ID",
   "APPROVED_DIRECTORY",
   "APPROVED_DIRECTORIES",
-  "CODEX_WORKSPACE",
+  "CLAUDE_WORKSPACE",
   "MAX_FILE_SIZE",
-  "CODEX_API_KEY",
-  "CODEX_MODEL",
-  "CODEX_AUTOMATION_MODEL",
-  "CODY_TIMEZONE",
+  "CLAUDE_API_KEY",
+  "CLAUDE_MODEL",
+  "CLAUDE_AUTOMATION_MODEL",
+  "CLAUDY_TIMEZONE",
   "AUTOMATION_MIN_INTERVAL_MINUTES",
   "MAX_ACTIVE_AUTOMATIONS",
   "MAX_PARALLEL_AUTOMATIONS",
   "OPENROUTER_VIDEOTOOL_API_KEY",
   "OPENROUTER_VIDEOTOOL",
   "OPENROUTER_VIDEOTOOL_API_URL",
-  "CODY_VIDEO_ANALYSIS_MODEL",
-  "CODY_VIDEO_ANALYSIS_PUBLIC_ROOT",
-  "CODY_VIDEO_ANALYSIS_PUBLIC_BASE_URL",
-  "CODY_VIDEO_ANALYSIS_AUDIT_PATH",
-  "CODY_MEDIA_TRANSCRIPTION_AUDIT_PATH",
-  "CODEX_SANDBOX_MODE",
-  "CODEX_APPROVAL_POLICY",
-  "MAX_PARALLEL_CODEX_TASKS",
-  "CODY_WORKSPACE",
+  "CLAUDY_VIDEO_ANALYSIS_MODEL",
+  "CLAUDY_VIDEO_ANALYSIS_PUBLIC_ROOT",
+  "CLAUDY_VIDEO_ANALYSIS_PUBLIC_BASE_URL",
+  "CLAUDY_VIDEO_ANALYSIS_AUDIT_PATH",
+  "CLAUDY_MEDIA_TRANSCRIPTION_AUDIT_PATH",
+  "CLAUDE_SANDBOX_MODE",
+  "CLAUDE_APPROVAL_POLICY",
+  "MAX_PARALLEL_CLAUDE_TASKS",
+  "CLAUDY_WORKSPACE",
   "ANTHROPIC_API_KEY",
   "CLAUDE_MODEL",
   "CLAUDE_AUTOMATION_MODEL",
@@ -46,7 +46,7 @@ describe("loadConfig", () => {
   const previousEnv = new Map<string, string | undefined>();
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "cody-tgbot-config-"));
+    root = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-config-"));
     previousCwd = process.cwd();
     process.chdir(root);
     for (const key of ENV_KEYS) {
@@ -80,28 +80,35 @@ describe("loadConfig", () => {
     expect(config.telegramOwnerUserId).toBe(123);
     expect(config.workspace).toBe(root);
     expect(config.approvedDirectories).toEqual([root]);
-    expect(config.codexSandboxMode).toBe("workspace-write");
-    expect(config.codexApprovalPolicy).toBe("on-request");
-    expect(config.maxParallelCodexTasks).toBe(2);
+    expect(config.claudeSandboxMode).toBe("workspace-write");
+    expect(config.claudeApprovalPolicy).toBe("on-request");
+    expect(config.maxParallelClaudeTasks).toBe(2);
     expect(config.automationTimezone).toBe("Europe/Moscow");
     expect(config.automationMinIntervalMinutes).toBe(15);
     expect(config.maxActiveAutomations).toBe(20);
     expect(config.maxParallelAutomations).toBe(2);
     expect(config.openRouterVideoToolApiKey).toBeUndefined();
     expect(config.videoAnalysisModel).toBe("qwen/qwen3.7-flash");
-    expect(config.videoAnalysisPublicBaseUrl).toBe("https://tematumanov.ru/.cody-video-analysis");
+    expect(config.videoAnalysisPublicBaseUrl).toBe("");
   });
 
   it("loads the dedicated OpenRouter video-tool configuration", () => {
     process.env.OPENROUTER_VIDEOTOOL_API_KEY = "private-test-key";
-    process.env.CODY_VIDEO_ANALYSIS_MODEL = "example/video-model";
-    process.env.CODY_VIDEO_ANALYSIS_PUBLIC_BASE_URL = "https://files.example.test/video/";
+    process.env.CLAUDY_VIDEO_ANALYSIS_MODEL = "example/video-model";
+    process.env.CLAUDY_VIDEO_ANALYSIS_PUBLIC_BASE_URL = "https://files.example.test/video/";
+    process.env.CLAUDY_VIDEO_ANALYSIS_PUBLIC_ROOT = "/srv/video";
 
     const config = loadConfig();
 
     expect(config.openRouterVideoToolApiKey).toBe("private-test-key");
     expect(config.videoAnalysisModel).toBe("example/video-model");
     expect(config.videoAnalysisPublicBaseUrl).toBe("https://files.example.test/video");
+  });
+
+  it("requires public storage settings once a video key is set", () => {
+    process.env.OPENROUTER_VIDEOTOOL_API_KEY = "private-test-key";
+
+    expect(() => loadConfig()).toThrow("CLAUDY_VIDEO_ANALYSIS_PUBLIC_ROOT");
   });
 
   it("rejects a non-HTTPS video analysis endpoint", () => {
@@ -129,35 +136,35 @@ describe("loadConfig", () => {
     expect(config.telegramLocalMode).toBe(false);
   });
 
-  it("accepts an explicitly configured fixed Codex launch policy", () => {
-    process.env.CODEX_SANDBOX_MODE = "danger-full-access";
-    process.env.CODEX_APPROVAL_POLICY = "on-request";
+  it("accepts an explicitly configured fixed Claude launch policy", () => {
+    process.env.CLAUDE_SANDBOX_MODE = "danger-full-access";
+    process.env.CLAUDE_APPROVAL_POLICY = "on-request";
 
     const config = loadConfig();
 
-    expect(config.codexSandboxMode).toBe("danger-full-access");
-    expect(config.codexApprovalPolicy).toBe("on-request");
+    expect(config.claudeSandboxMode).toBe("danger-full-access");
+    expect(config.claudeApprovalPolicy).toBe("on-request");
   });
 
   it("supports a dedicated automation model and validates its timezone", () => {
-    process.env.CODEX_MODEL = "gpt-chat";
-    process.env.CODEX_AUTOMATION_MODEL = "gpt-automation";
-    process.env.CODY_TIMEZONE = "Asia/Yekaterinburg";
+    process.env.CLAUDE_MODEL = "gpt-chat";
+    process.env.CLAUDE_AUTOMATION_MODEL = "gpt-automation";
+    process.env.CLAUDY_TIMEZONE = "Asia/Yekaterinburg";
 
     const config = loadConfig();
 
-    expect(config.codexModel).toBe("gpt-chat");
+    expect(config.claudeModel).toBe("gpt-chat");
     expect(config.automationModel).toBe("gpt-automation");
     expect(config.automationTimezone).toBe("Asia/Yekaterinburg");
 
-    process.env.CODY_TIMEZONE = "Mars/Olympus";
-    expect(() => loadConfig()).toThrow("Invalid CODY_TIMEZONE");
+    process.env.CLAUDY_TIMEZONE = "Mars/Olympus";
+    expect(() => loadConfig()).toThrow("Invalid CLAUDY_TIMEZONE");
   });
 
   it("keeps the workspace inside an approved root", () => {
-    process.env.CODY_WORKSPACE = path.dirname(root);
+    process.env.CLAUDY_WORKSPACE = path.dirname(root);
 
-    expect(() => loadConfig()).toThrow("CODY_WORKSPACE must stay inside APPROVED_DIRECTORIES");
+    expect(() => loadConfig()).toThrow("CLAUDY_WORKSPACE must stay inside APPROVED_DIRECTORIES");
   });
 
   it("parses multiple owner ids", () => {

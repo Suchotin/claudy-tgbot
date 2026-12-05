@@ -1,13 +1,13 @@
 {
-  "name": "cody-tgbot",
+  "name": "claudy-tgbot",
   "version": "0.1.0",
   "private": true,
-  "description": "Personal Telegram-controlled Claude Code agent for a Linux server",
+  "description": "Клоди — личный Claude Code на сервере, доступный через Telegram",
   "license": "MIT",
-  "author": "Tema Tumanov",
+  "author": "Suchotin",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tumanov-git/cody-tgbot.git"
+    "url": "git+https://github.com/Suchotin/claudy-tgbot.git"
   },
   "engines": {
     "node": ">=20"
@@ -47,5 +47,8 @@
   "allowScripts": {
     "better-sqlite3@13.0.3": true,
     "esbuild@0.27.4": true
-  }
+  },
+  "contributors": [
+    "Tema Tumanov (original cody-tgbot)"
+  ]
 }

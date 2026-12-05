@@ -11,7 +11,7 @@ describe("TelegramHistoryToolRuntime", () => {
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), "cody-telegram-history-"));
+    root = mkdtempSync(path.join(tmpdir(), "claudy-telegram-history-"));
     for (const name of ["python", "reader.py", "source.env", "session"]) {
       writeFileSync(path.join(root, name), "placeholder");
     }

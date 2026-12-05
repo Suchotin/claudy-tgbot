@@ -10,15 +10,16 @@ import {
 /**
  * Bot-side tools (projects, automations, Telegram channels, …) are described
  * with plain JSON Schema and exposed to Claude through an in-process MCP server.
- * Claude sees them as `mcp__cody__<name>`; handlers receive the bare name.
+ * Claude sees them as `mcp__claudy__<name>`; handlers receive the bare name.
  */
-export const CODY_MCP_SERVER_NAME = "cody";
-export const CODY_MCP_TOOL_PREFIX = `mcp__${CODY_MCP_SERVER_NAME}__`;
+export const CLAUDY_MCP_SERVER_NAME = "claudy";
+export const CLAUDY_MCP_TOOL_PREFIX = `mcp__${CLAUDY_MCP_SERVER_NAME}__`;
 
 /** Prepended to developer instructions: they name tools without the MCP prefix. */
-export const CODY_TOOLS_NOTE = [
+export const CLAUDY_TOOLS_NOTE = [
   "Ты — Клоди, личный агент владельца, который работает на его сервере и общается через Telegram.",
-  `Инструменты Клоди подключены как MCP-сервер «${CODY_MCP_SERVER_NAME}»: инструкции ниже называют их коротко (например, project), а вызываются они как ${"`"}mcp__${CODY_MCP_SERVER_NAME}__<имя>${"`"}.`,
+  `Инструменты Клоди подключены как MCP-сервер «${CLAUDY_MCP_SERVER_NAME}»: инструкции ниже называют их коротко (например, project), а вызываются они как ${"`"}mcp__${CLAUDY_MCP_SERVER_NAME}__<имя>${"`"}.`,
+  "Меняй файлы инструментами Edit/Write, а не через sed, echo или printf в Bash: только такие правки пользователь может откатить кнопкой «↩️ Откатить изменения».",
 ].join("\n");
 
 export interface DynamicToolSpec {
@@ -57,13 +58,13 @@ export interface ToolCallContext {
  * Builds a fresh MCP server instance for one Claude query. An MCP server can
  * be connected to a single transport, so every query gets its own instance.
  */
-export function createCodyToolServer(
+export function createClaudyToolServer(
   tools: DynamicToolSpec[],
   handler: DynamicToolHandler | undefined,
   context: ToolCallContext,
 ): McpSdkServerConfigWithInstance {
   const server = new McpServer(
-    { name: CODY_MCP_SERVER_NAME, version: "0.1.0" },
+    { name: CLAUDY_MCP_SERVER_NAME, version: "0.1.0" },
     { capabilities: { tools: {} } },
   );
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
@@ -106,15 +107,15 @@ export function createCodyToolServer(
     }
   });
 
-  return { type: "sdk", name: CODY_MCP_SERVER_NAME, instance: server };
+  return { type: "sdk", name: CLAUDY_MCP_SERVER_NAME, instance: server };
 }
 
-export function isCodyToolName(toolName: string): boolean {
-  return toolName.startsWith(CODY_MCP_TOOL_PREFIX);
+export function isClaudyToolName(toolName: string): boolean {
+  return toolName.startsWith(CLAUDY_MCP_TOOL_PREFIX);
 }
 
-export function stripCodyToolPrefix(toolName: string): string {
-  return isCodyToolName(toolName) ? toolName.slice(CODY_MCP_TOOL_PREFIX.length) : toolName;
+export function stripClaudyToolPrefix(toolName: string): string {
+  return isClaudyToolName(toolName) ? toolName.slice(CLAUDY_MCP_TOOL_PREFIX.length) : toolName;
 }
 
 function normalizeInputSchema(schema: Record<string, unknown>): Record<string, unknown> & { type: "object" } {

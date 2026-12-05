@@ -48,11 +48,12 @@ export class InputQueue<T> implements AsyncIterable<T> {
   }
 }
 
-export function userMessage(content: SDKUserMessage["message"]["content"]): SDKUserMessage {
+export function userMessage(content: SDKUserMessage["message"]["content"], uuid?: string): SDKUserMessage {
   return {
     type: "user",
     message: { role: "user", content },
     parent_tool_use_id: null,
+    ...(uuid ? { uuid: uuid as SDKUserMessage["uuid"] } : {}),
   };
 }
 

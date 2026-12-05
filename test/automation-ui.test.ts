@@ -39,7 +39,7 @@ describe("automation execution history UI", () => {
   it("warns only when an active schedule is less than 30 minutes away", () => {
     const automation: AutomationRecord = {
       id: "auto-1234567890abcdef",
-      projectId: "cody",
+      projectId: "claudy",
       name: "Отчёт",
       description: "Готовит отчёт",
       instruction: "Подготовь отчёт.",

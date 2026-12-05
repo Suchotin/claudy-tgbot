@@ -5,7 +5,7 @@ import path from "node:path";
 import type { Bot, Context } from "grammy";
 
 import { inboxPath, outboxPath, stageFile } from "./attachments.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudyConfig } from "./config.js";
 import { parseContextKey, type TelegramContextKey } from "./context-key.js";
 import { PREMIUM_EMOJI, renderPremiumEmoji } from "./format.js";
 import type { TaskController } from "./task-controller.js";
@@ -54,10 +54,10 @@ export class MediaGroupController {
 
   constructor(
     private readonly bot: Bot<Context>,
-    private readonly config: CodyConfig,
+    private readonly config: ClaudyConfig,
     private readonly tasks: TaskController,
   ) {
-    this.statePath = path.join(config.workspace, ".cody-tgbot", "runtime", "media-groups.json");
+    this.statePath = path.join(config.workspace, ".claudy-tgbot", "runtime", "media-groups.json");
   }
 
   async accept(ctx: Context, contextKey: TelegramContextKey, mediaGroupId: string, fileId: string): Promise<void> {

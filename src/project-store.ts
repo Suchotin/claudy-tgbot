@@ -265,6 +265,25 @@ export class ProjectStore {
     return path.join(this.avatarDirectory(id), "telegram.jpg");
   }
 
+  /**
+   * The project's picture: a file the owner put into the avatar folder
+   * (avatar.png / .jpg / .jpeg / .webp), or a previously generated telegram.jpg.
+   */
+  async avatarFile(id: string): Promise<{ path: string; modifiedAt: number } | null> {
+    assertProjectId(id);
+    const directory = this.avatarDirectory(id);
+    for (const name of ["avatar.png", "avatar.jpg", "avatar.jpeg", "avatar.webp", "telegram.jpg"]) {
+      const candidate = path.join(directory, name);
+      try {
+        const info = await stat(candidate);
+        if (info.isFile() && info.size > 0) return { path: candidate, modifiedAt: info.mtimeMs };
+      } catch (error) {
+        if (!isNotFound(error)) throw error;
+      }
+    }
+    return null;
+  }
+
   async hasTelegramAvatar(id: string): Promise<boolean> {
     assertProjectId(id);
     try {

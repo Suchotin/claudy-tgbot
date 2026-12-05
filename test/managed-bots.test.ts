@@ -14,7 +14,7 @@ describe("ManagedBotService", () => {
   let service: ManagedBotService;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-managed-bots-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-managed-bots-test-"));
     workspace = path.join(root, "weather-bot");
     await mkdir(workspace);
     projectStore = new ProjectStore({
@@ -33,7 +33,7 @@ describe("ManagedBotService", () => {
       rootDirectory: path.join(root, "managed-bots"),
       api: {
         getMe: vi.fn().mockResolvedValue({
-          username: "cody_manager_bot",
+          username: "claudy_manager_bot",
           can_manage_bots: true,
         }),
         getManagedBotToken,
@@ -79,7 +79,7 @@ describe("ManagedBotService", () => {
     });
     expect(action!.keyboard.inline_keyboard[0]?.[0]).toHaveProperty(
       "url",
-      "https://t.me/newbot/cody_manager_bot/weather_cat_bot?name=%D0%9F%D0%BE%D0%B3%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9+%D0%9A%D0%BE%D1%82",
+      "https://t.me/newbot/claudy_manager_bot/weather_cat_bot?name=%D0%9F%D0%BE%D0%B3%D0%BE%D0%B4%D0%BD%D1%8B%D0%B9+%D0%9A%D0%BE%D1%82",
     );
 
     await service.markDelivered(action!.requestId, 777);
@@ -87,7 +87,7 @@ describe("ManagedBotService", () => {
       rootDirectory: path.join(root, "managed-bots"),
       api: {
         getMe: vi.fn().mockResolvedValue({
-          username: "cody_manager_bot",
+          username: "claudy_manager_bot",
           can_manage_bots: true,
         }),
         getManagedBotToken,
@@ -132,7 +132,7 @@ describe("ManagedBotService", () => {
       rootDirectory: path.join(root, "managed-bots-disabled"),
       api: {
         getMe: vi.fn().mockResolvedValue({
-          username: "cody_manager_bot",
+          username: "claudy_manager_bot",
           can_manage_bots: false,
         }),
         getManagedBotToken,

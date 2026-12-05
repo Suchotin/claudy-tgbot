@@ -10,9 +10,9 @@ import {
 } from "./automation-preflight.js";
 import type { AutomationStore } from "./automation-store.js";
 import type { ClaimedAutomation } from "./automation-types.js";
-import type { CodexSessionCallbacks } from "./codex-session.js";
-import { CodexSessionService } from "./codex-session.js";
-import type { CodyConfig } from "./config.js";
+import type { ClaudeSessionCallbacks } from "./claude-session.js";
+import { ClaudeSessionService } from "./claude-session.js";
+import type { ClaudyConfig } from "./config.js";
 import { friendlyErrorText } from "./error-messages.js";
 import { PREMIUM_EMOJI, renderPremiumEmojiMarkdown } from "./format.js";
 import { PROJECT_DYNAMIC_TOOLS, type ProjectToolRuntime } from "./project-tools.js";
@@ -36,7 +36,7 @@ const AUTOMATION_DEVELOPER_INSTRUCTIONS = [
 
 export interface AutomationRunnerOptions {
   api: Context["api"];
-  config: CodyConfig;
+  config: ClaudyConfig;
   store: AutomationStore;
   projectStore: ProjectStore;
   projectTools: ProjectToolRuntime;
@@ -44,7 +44,7 @@ export interface AutomationRunnerOptions {
 }
 
 export class AutomationRunner {
-  private readonly activeSessions = new Map<string, CodexSessionService>();
+  private readonly activeSessions = new Map<string, ClaudeSessionService>();
   private readonly activeWatchdogs = new Map<string, AutomationWatchdog>();
   private readonly abortControllers = new Map<string, AbortController>();
 
@@ -62,7 +62,7 @@ export class AutomationRunner {
 
   async run(claim: ClaimedAutomation, runnerId = "standalone"): Promise<void> {
     const { automation, execution } = claim;
-    let session: CodexSessionService | undefined;
+    let session: ClaudeSessionService | undefined;
     const eventContext = this.options.store.eventContext(execution.id);
     let watchdog: AutomationWatchdog | undefined;
     let deliveryNeeded = false;
@@ -107,10 +107,10 @@ export class AutomationRunner {
         await ensureOutDir(outDir);
         const projectContext = await this.options.projectStore.renderAutomationContext(project.id);
         session = await createSessionWithRetry(
-          () => CodexSessionService.create(
+          () => ClaudeSessionService.create(
             {
               ...this.options.config,
-              codexModel: this.options.config.automationModel ?? this.options.config.codexModel,
+              claudeModel: this.options.config.automationModel ?? this.options.config.claudeModel,
             },
             {
               workspace: project.workspace,
@@ -130,7 +130,7 @@ export class AutomationRunner {
         watchdog = new AutomationWatchdog(session);
         this.activeWatchdogs.set(execution.id, watchdog);
         const activity = () => watchdog?.activity();
-        const callbacks: CodexSessionCallbacks = {
+        const callbacks: ClaudeSessionCallbacks = {
           onTextDelta: activity,
           onToolStart: activity,
           onToolEnd: activity,
@@ -258,7 +258,7 @@ class AutomationWatchdog {
   private rejectTimeout: ((error: Error) => void) | undefined;
   private timedOut = false;
 
-  constructor(private readonly session: CodexSessionService, private readonly limits = { hard: HARD_TIMEOUT_MS, inactivity: INACTIVITY_TIMEOUT_MS }) {}
+  constructor(private readonly session: ClaudeSessionService, private readonly limits = { hard: HARD_TIMEOUT_MS, inactivity: INACTIVITY_TIMEOUT_MS }) {}
 
   async run(task: () => Promise<void>): Promise<void> {
     const timeout = new Promise<never>((_resolve, reject) => {
@@ -356,9 +356,9 @@ function buildAutomationContext(claim: ClaimedAutomation, projectContext: string
 }
 
 async function createSessionWithRetry(
-  create: () => Promise<CodexSessionService>,
+  create: () => Promise<ClaudeSessionService>,
   signal: AbortSignal,
-): Promise<CodexSessionService> {
+): Promise<ClaudeSessionService> {
   for (let attempt = 0; ; attempt += 1) {
     if (signal.aborted) throw new AutomationStoppedError();
     try {

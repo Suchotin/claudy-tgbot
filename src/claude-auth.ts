@@ -2,41 +2,41 @@
 // and the VS Code extension on this machine, so the bot only reads it.
 import { readClaudeAuthStatus, type ClaudeAuthStatus } from "./claude-runtime.js";
 
-export interface CodexAccount {
+export interface ClaudeAccount {
   type: string;
   email?: string | null;
   planType?: string | null;
 }
 
-export interface CodexAuthState {
-  account: CodexAccount | null;
+export interface ClaudeAuthState {
+  account: ClaudeAccount | null;
   requiresOpenaiAuth: boolean;
   ready: boolean;
   managedByApiKey: boolean;
 }
 
-export interface CodexDeviceLogin {
+export interface ClaudeDeviceLogin {
   loginId: string;
   verificationUrl: string;
   userCode: string;
 }
 
-export interface CodexLoginCompletion {
+export interface ClaudeLoginCompletion {
   loginId: string | null;
   success: boolean;
   error: string | null;
 }
 
-type AuthListener = (state: CodexAuthState) => void;
-type LoginListener = (completion: CodexLoginCompletion) => void;
+type AuthListener = (state: ClaudeAuthState) => void;
+type LoginListener = (completion: ClaudeLoginCompletion) => void;
 
 export const CLAUDE_LOGIN_HINT = "Войди на сервере командой claude auth login (или задай ANTHROPIC_API_KEY)";
 const POLL_INTERVAL_MS = 60_000;
 
-export class CodexAuthService {
+export class ClaudeAuthService {
   private readonly authListeners = new Set<AuthListener>();
   private readonly loginListeners = new Set<LoginListener>();
-  private cachedState: CodexAuthState | null = null;
+  private cachedState: ClaudeAuthState | null = null;
   private pollTimer: NodeJS.Timeout | null = null;
 
   constructor(
@@ -44,7 +44,7 @@ export class CodexAuthService {
     private readonly readStatus: () => Promise<ClaudeAuthStatus> = readClaudeAuthStatus,
   ) {}
 
-  async read(): Promise<CodexAuthState> {
+  async read(): Promise<ClaudeAuthState> {
     const status = this.apiKeyConfigured
       ? null
       : await this.readStatus();
@@ -62,7 +62,7 @@ export class CodexAuthService {
     return this.cachedState?.ready ?? (await this.read()).ready;
   }
 
-  async startDeviceLogin(): Promise<CodexDeviceLogin> {
+  async startDeviceLogin(): Promise<ClaudeDeviceLogin> {
     throw new Error(CLAUDE_LOGIN_HINT);
   }
 
@@ -94,7 +94,7 @@ export class CodexAuthService {
   }
 
   /** While logged out, check periodically so queued work resumes after `claude auth login`. */
-  private updatePolling(state: CodexAuthState): void {
+  private updatePolling(state: ClaudeAuthState): void {
     if (state.ready) {
       if (this.pollTimer) clearInterval(this.pollTimer);
       this.pollTimer = null;
@@ -107,7 +107,7 @@ export class CodexAuthService {
     this.pollTimer.unref?.();
   }
 
-  private toState(status: ClaudeAuthStatus | null): CodexAuthState {
+  private toState(status: ClaudeAuthStatus | null): ClaudeAuthState {
     if (this.apiKeyConfigured) {
       return {
         account: { type: "apiKey" },

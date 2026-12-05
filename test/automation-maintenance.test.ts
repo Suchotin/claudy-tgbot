@@ -8,7 +8,7 @@ import { ProjectStore } from "../src/project-store.js";
 
 describe("automation maintenance", () => {
   it("removes old completed run files but preserves pending delivery", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cody-automation-maintenance-test-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "claudy-automation-maintenance-test-"));
     const workspace = path.join(root, "workspace");
     await mkdir(workspace);
     const projectStore = new ProjectStore({
@@ -16,14 +16,14 @@ describe("automation maintenance", () => {
       approvedDirectories: [root],
     });
     await projectStore.create({
-      id: "cody",
+      id: "claudy",
       name: "Клоди",
       description: "Telegram-интерфейс",
       workspace,
     });
     const store = new AutomationStore(path.join(root, "automations.db"));
     const automation = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Обзор",
       description: "Собирает изменения",
       instruction: "Собери изменения.",
@@ -49,7 +49,7 @@ describe("automation maintenance", () => {
       new Date("2026-08-06T11:02:00.000Z"),
       { runnerId: "runner" },
     );
-    const turns = path.join(workspace, ".cody-tgbot", "turns");
+    const turns = path.join(workspace, ".claudy-tgbot", "turns");
     const completedDirectory = path.join(turns, completed.execution.id);
     const pendingDirectory = path.join(turns, pending.execution.id);
     await mkdir(completedDirectory, { recursive: true });

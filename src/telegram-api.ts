@@ -141,7 +141,7 @@ export async function downloadTelegramFile(
   }
 
   const extension = path.extname(file.file_path) || ".bin";
-  const tempPath = path.join(tmpdir(), `cody-tgbot-file-${randomUUID()}${extension}`);
+  const tempPath = path.join(tmpdir(), `claudy-tgbot-file-${randomUUID()}${extension}`);
   if (path.isAbsolute(file.file_path)) {
     const sourceSize = (await stat(file.file_path)).size;
     if (maxBytes > 0 && sourceSize > maxBytes) throw fileTooLargeError(sourceSize);

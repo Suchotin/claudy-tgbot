@@ -6,7 +6,7 @@ import { artifactInputFile } from "../src/artifact-delivery.js";
 
 describe("artifactInputFile", () => {
   it("adds a UTF-8 BOM to Markdown uploads for Telegram text preview", async () => {
-    const directory = await mkdtemp(path.join(tmpdir(), "cody-markdown-"));
+    const directory = await mkdtemp(path.join(tmpdir(), "claudy-markdown-"));
     const file = path.join(directory, "result.md");
     await writeFile(file, "# Привет\n", "utf8");
 

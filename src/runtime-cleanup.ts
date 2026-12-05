@@ -17,20 +17,20 @@ export async function cleanupOrphanedAttachments(
       ...(job.cleanupPaths ?? []),
       ...(job.outDir ? [job.outDir] : []),
       ...(job.turnId
-        ? [path.join(job.workspace, ".cody-tgbot", "turns", job.turnId)]
+        ? [path.join(job.workspace, ".claudy-tgbot", "turns", job.turnId)]
         : []),
     ]).map((target) => path.resolve(target)),
   );
   const runtimeWorkspaces = new Set([workspace, ...jobs.map((job) => job.workspace)]);
   for (const runtimeWorkspace of runtimeWorkspaces) {
     await cleanupDirectoryChildren(
-      path.join(runtimeWorkspace, ".cody-tgbot", "inbox"),
+      path.join(runtimeWorkspace, ".claudy-tgbot", "inbox"),
       protectedPaths,
       now,
       () => true,
     );
     await cleanupDirectoryChildren(
-      path.join(runtimeWorkspace, ".cody-tgbot", "turns"),
+      path.join(runtimeWorkspace, ".claudy-tgbot", "turns"),
       protectedPaths,
       now,
       (name) => !name.startsWith("execution-"),
@@ -40,7 +40,7 @@ export async function cleanupOrphanedAttachments(
     temporaryDirectory,
     protectedPaths,
     now,
-    (name) => name.startsWith("cody-tgbot-file-"),
+    (name) => name.startsWith("claudy-tgbot-file-"),
   );
 }
 

@@ -8,13 +8,13 @@ import { baseQueryOptions } from "./claude-runtime.js";
  * Lightweight background prompts (dialog titles, reactions): a small Claude
  * model with no tools, no project settings and no saved session.
  */
-const DEFAULT_SPARK_MODEL = "haiku";
+const DEFAULT_QUICK_MODEL = "haiku";
 
-export async function runSparkPrompt(
+export async function runQuickPrompt(
   prompt: string,
   options: { timeoutMs?: number } = {},
 ): Promise<string> {
-  const model = process.env.CODY_SPARK_MODEL?.trim() || DEFAULT_SPARK_MODEL;
+  const model = process.env.CLAUDY_QUICK_MODEL?.trim() || DEFAULT_QUICK_MODEL;
   const abortController = new AbortController();
   const timer = setTimeout(() => abortController.abort(), options.timeoutMs ?? 20_000);
   try {
@@ -43,9 +43,9 @@ export async function runSparkPrompt(
       }
       return message.result;
     }
-    throw new Error("Spark returned no result");
+    throw new Error("Quick model returned no result");
   } catch (error) {
-    if (abortController.signal.aborted) throw new Error("Spark timed out");
+    if (abortController.signal.aborted) throw new Error("Quick model timed out");
     throw error;
   } finally {
     clearTimeout(timer);

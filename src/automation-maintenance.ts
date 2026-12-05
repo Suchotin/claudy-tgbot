@@ -16,7 +16,7 @@ export async function maintainAutomations(
   let runDirectoriesRemoved = 0;
   const projects = await projectStore.list();
   for (const project of projects) {
-    const turnsDirectory = path.join(project.workspace, ".cody-tgbot", "turns");
+    const turnsDirectory = path.join(project.workspace, ".claudy-tgbot", "turns");
     const entries = await readdir(turnsDirectory, { withFileTypes: true }).catch(() => []);
     for (const entry of entries) {
       if (!entry.isDirectory() || !entry.name.startsWith("execution-")) continue;

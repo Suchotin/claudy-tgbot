@@ -9,7 +9,7 @@ describe("AutomationStore", () => {
   let store: AutomationStore;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-automations-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-automations-test-"));
     store = new AutomationStore(path.join(root, "automations.db"));
   });
 
@@ -20,7 +20,7 @@ describe("AutomationStore", () => {
 
   it("persists a project-bound one-shot and claims it only once", () => {
     const created = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка релиза",
       description: "Проверяет состояние проекта после обновления",
       instruction: "Проверь статус сервиса и свежие ошибки.",
@@ -32,7 +32,7 @@ describe("AutomationStore", () => {
     }, new Date("2026-08-07T12:00:00.000Z"));
 
     expect(created).toMatchObject({
-      projectId: "cody",
+      projectId: "claudy",
       repeatLimit: 1,
       runCount: 0,
       state: "scheduled",
@@ -56,7 +56,7 @@ describe("AutomationStore", () => {
 
   it("collapses missed interval runs into one current run", () => {
     store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Обзор",
       description: "Регулярно собирает изменения",
       instruction: "Собери изменения.",
@@ -74,7 +74,7 @@ describe("AutomationStore", () => {
 
   it("marks an interrupted attempt unknown without replaying a consumed one-shot", () => {
     const created = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Одно действие",
       description: "Выполняется один раз",
       instruction: "Выполни действие.",
@@ -101,7 +101,7 @@ describe("AutomationStore", () => {
 
   it("keeps a manual run separate from the recurring schedule", () => {
     const created = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Недельный обзор",
       description: "Собирает итоги недели",
       instruction: "Собери итоги.",
@@ -123,7 +123,7 @@ describe("AutomationStore", () => {
 
   it("can reschedule a completed one-shot", () => {
     const created = store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: "Проверка",
       description: "Проверяет проект один раз",
       instruction: "Проверь проект.",
@@ -237,7 +237,7 @@ describe("AutomationStore", () => {
 
   it("rejects noisy schedules and deduplicates accidental creation", () => {
     const input = {
-      projectId: "cody",
+      projectId: "claudy",
       name: "Частая проверка",
       description: "Проверяет изменения",
       instruction: "Проверь изменения.",
@@ -261,7 +261,7 @@ describe("AutomationStore", () => {
     store.close();
     store = new AutomationStore(path.join(root, "limited.db"), { maxActivePerChat: 2 });
     const create = (index: number) => store.create({
-      projectId: "cody",
+      projectId: "claudy",
       name: `Проверка ${index}`,
       description: "Проверяет проект",
       instruction: `Проверь проект ${index}.`,
@@ -418,7 +418,7 @@ describe("AutomationStore", () => {
 
 function createRecurring(store: AutomationStore) {
   return store.create({
-    projectId: "cody",
+    projectId: "claudy",
     name: "Обзор",
     description: "Собирает изменения",
     instruction: "Собери изменения.",

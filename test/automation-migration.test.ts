@@ -8,7 +8,7 @@ import { AutomationStore } from "../src/automation-store.js";
 
 describe("automation database migration", () => {
   it("upgrades the original execution ledger without losing queued work", async () => {
-    const root = await mkdtemp(path.join(os.tmpdir(), "cody-automation-migration-test-"));
+    const root = await mkdtemp(path.join(os.tmpdir(), "claudy-automation-migration-test-"));
     const databasePath = path.join(root, "automations.db");
     const legacy = new Database(databasePath);
     legacy.exec(`
@@ -35,7 +35,7 @@ describe("automation database migration", () => {
       );
       CREATE INDEX automation_executions_history ON automation_executions(automation_id, claimed_at DESC);
       INSERT INTO automations VALUES (
-        'auto-1234567890abcdef', 'cody', 'Обзор', 'Описание', 'Инструкция',
+        'auto-1234567890abcdef', 'claudy', 'Обзор', 'Описание', 'Инструкция',
         '{"kind":"once","at":"2026-08-07T12:00:00.000Z"}', 'сегодня', 1, 1,
         'scheduled', '100', 100, NULL, NULL, NULL, NULL, NULL, NULL,
         'execution-old', '2026-08-07T12:00:00.000Z',

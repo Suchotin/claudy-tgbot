@@ -9,7 +9,7 @@ describe("VideoAnalysisRuntime", () => {
   let auditPath: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-video-analysis-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-video-analysis-test-"));
     auditPath = path.join(root, "audit", "calls.jsonl");
   });
 

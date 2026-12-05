@@ -10,7 +10,7 @@ describe("ProjectStore", () => {
   let store: ProjectStore;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cody-projects-test-"));
+    root = await mkdtemp(path.join(os.tmpdir(), "claudy-projects-test-"));
     workspace = path.join(root, "weather-bot");
     await mkdir(workspace);
     store = new ProjectStore({
@@ -154,5 +154,18 @@ describe("ProjectStore", () => {
     expect(result.projects).toEqual([]);
     expect(result.unreadableIds).toEqual(["broken-project"]);
     warning.mockRestore();
+  });
+
+  it("finds an owner-provided project picture before the old generated one", async () => {
+    await store.create({ id: "weather-bot", name: "Погода", description: "Бот погоды", workspace });
+    expect(await store.avatarFile("weather-bot")).toBeNull();
+
+    await mkdir(store.avatarDirectory("weather-bot"), { recursive: true });
+    await writeFile(store.avatarTelegramPath("weather-bot"), "old");
+    await writeFile(path.join(store.avatarDirectory("weather-bot"), "avatar.png"), "new");
+
+    expect(await store.avatarFile("weather-bot")).toMatchObject({
+      path: path.join(store.avatarDirectory("weather-bot"), "avatar.png"),
+    });
   });
 });

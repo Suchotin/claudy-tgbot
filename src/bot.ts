@@ -13,9 +13,9 @@ import {
 import type { AutomationScheduler } from "./automation-scheduler.js";
 import type { AutomationStore } from "./automation-store.js";
 import { registerAutomationUi } from "./automation-ui.js";
-import type { CodyConfig } from "./config.js";
-import { CodexAuthUi } from "./codex-auth-ui.js";
-import { registerCodexSettingsUi } from "./codex-settings-ui.js";
+import type { ClaudyConfig } from "./config.js";
+import { ClaudeAuthUi } from "./claude-auth-ui.js";
+import { registerClaudeSettingsUi } from "./claude-settings-ui.js";
 import { contextKeyFromCtx } from "./context-key.js";
 import { escapeHTML } from "./format.js";
 import type { ManagedBotService } from "./managed-bots.js";
@@ -23,6 +23,8 @@ import type { ProjectWorkLock } from "./project-work-lock.js";
 import { ProjectStore, type ProjectRecord } from "./project-store.js";
 import { PublicAccessCooldown, describeStranger } from "./public-access.js";
 import { registerHandoffUi } from "./handoff-ui.js";
+import { BOT_COMMANDS, registerQuickCommands } from "./quick-commands.js";
+import { registerRewindUi } from "./rewind-ui.js";
 import { SessionRegistry } from "./session-registry.js";
 import { TaskController } from "./task-controller.js";
 import { registerTelegramInputRoutes } from "./telegram-input-router.js";
@@ -30,28 +32,28 @@ import type { MediaGroupController } from "./media-groups.js";
 import { safeEditMessage, safeReply } from "./telegram-api.js";
 
 const MENU_CALLBACK_PREFIX = "menu:";
-const MENU_ASSET_DIRECTORY = path.resolve(process.cwd(), "assets/cody/menu");
+const MENU_ASSET_DIRECTORY = path.resolve(process.cwd(), "assets/claudy/menu");
 const DIALOGS_MENU_IMAGE = path.join(MENU_ASSET_DIRECTORY, "dialogs.png");
 const PROJECTS_MENU_IMAGE = path.join(MENU_ASSET_DIRECTORY, "projects.png");
 
-export type CodyBot = Bot<Context> & {
-  codyTasks: TaskController;
-  codyMediaGroups: MediaGroupController;
-  codyAuth: CodexAuthUi;
+export type ClaudyBot = Bot<Context> & {
+  claudyTasks: TaskController;
+  claudyMediaGroups: MediaGroupController;
+  claudyAuth: ClaudeAuthUi;
 };
 
 export function createBot(
-  config: CodyConfig,
+  config: ClaudyConfig,
   registry: SessionRegistry,
   projectStore?: ProjectStore,
   managedBots?: ManagedBotService,
   automationStore?: AutomationStore,
   automationScheduler?: AutomationScheduler,
   projectWorkLock?: ProjectWorkLock,
-): CodyBot {
+): ClaudyBot {
   const bot = new Bot<Context>(config.telegramBotToken, {
     client: { apiRoot: config.telegramApiRoot },
-  }) as CodyBot;
+  }) as ClaudyBot;
   bot.api.config.use(autoRetry({ maxRetryAttempts: 3, maxDelaySeconds: 10 }));
   const publicAccessCooldown = new PublicAccessCooldown();
 
@@ -73,7 +75,7 @@ export function createBot(
   });
 
   const tasks = new TaskController(bot, config, registry, managedBots, undefined, projectWorkLock);
-  bot.codyTasks = tasks;
+  bot.claudyTasks = tasks;
 
   bot.callbackQuery(/^(?:menu:|settings:|dialog:|project:|automation:)/, async (ctx, next) => {
     const contextKey = contextKeyFromCtx(ctx);
@@ -140,7 +142,7 @@ export function createBot(
     await showPhotoScreen(ctx, imagePath, html, keyboard, mode);
   };
 
-  const authUi = new CodexAuthUi({
+  const authUi = new ClaudeAuthUi({
     bot,
     config,
     auth: registry.auth,
@@ -151,7 +153,7 @@ export function createBot(
         || automationScheduler.getHealth().queuedClaims > 0
       )),
   });
-  bot.codyAuth = authUi;
+  bot.claudyAuth = authUi;
 
   const showProjects = async (ctx: Context, requestedPage: number): Promise<void> => {
     if (!projectStore) {
@@ -201,11 +203,14 @@ export function createBot(
     const chatId = ctx.chat?.id;
     const messageId = ctx.callbackQuery?.message?.message_id;
     if (!chatId || !messageId) return;
-    const hasAvatar = project.avatar?.telegramFileId
-      || await projectStore!.hasTelegramAvatar(project.id);
-    if (hasAvatar) {
-      const source = project.avatar?.telegramFileId
-        ?? new InputFile(projectStore!.avatarTelegramPath(project.id));
+    const avatarFile = await projectStore!.avatarFile(project.id).catch(() => null);
+    if (avatarFile) {
+      // Reuse Telegram's copy unless the owner replaced the picture since.
+      const cachedFileId = project.avatar?.telegramFileId
+        && Date.parse(project.avatar.updatedAt) >= avatarFile.modifiedAt
+        ? project.avatar.telegramFileId
+        : undefined;
+      const source = cachedFileId ?? new InputFile(avatarFile.path);
       try {
         const edited = await bot.api.editMessageMedia(chatId, messageId, {
           type: "photo",
@@ -214,8 +219,8 @@ export function createBot(
           parse_mode: "HTML",
         }, { reply_markup: keyboard });
         const telegramFileId = edited === true ? undefined : edited.photo?.at(-1)?.file_id;
-        if (telegramFileId && telegramFileId !== project.avatar?.telegramFileId) {
-          await projectStore!.updateAvatar(project.id, { telegramFileId });
+        if (telegramFileId && telegramFileId !== cachedFileId) {
+          await projectStore!.updateAvatar(project.id, { status: "ready", telegramFileId });
         }
         return;
       } catch (error) {
@@ -253,8 +258,9 @@ export function createBot(
     await showMenu(ctx);
   });
 
-  registerCodexSettingsUi({ bot, registry, automationScheduler, showTextScreen });
+  registerClaudeSettingsUi({ bot, registry, automationScheduler, showTextScreen });
   registerHandoffUi({ bot, registry, projectStore, isBusy: (contextKey) => tasks.isBusy(contextKey) });
+  registerRewindUi({ bot, registry, isBusy: (contextKey) => tasks.isBusy(contextKey) });
 
   bot.callbackQuery(`${MENU_CALLBACK_PREFIX}home`, async (ctx) => {
     await ctx.answerCallbackQuery();
@@ -440,7 +446,7 @@ export function createBot(
     await bot.api.deleteMessage(chatId, messageId).catch(() => {});
   });
 
-  bot.callbackQuery(/^codex_abort:(.+)$/, async (ctx) => {
+  bot.callbackQuery(/^claude_abort:(.+)$/, async (ctx) => {
     const contextKey = ctx.match?.[1];
     if (!contextKey) {
       await ctx.answerCallbackQuery();
@@ -540,7 +546,8 @@ export function createBot(
     }
   });
 
-  bot.codyMediaGroups = registerTelegramInputRoutes(bot, config, tasks);
+  registerQuickCommands({ bot, registry, tasks });
+  bot.claudyMediaGroups = registerTelegramInputRoutes(bot, config, tasks);
 
   bot.catch((error) => {
     const message = error.error instanceof Error ? error.error.message : String(error.error);
@@ -555,8 +562,5 @@ export async function registerCommands(bot: Bot<Context>): Promise<void> {
   await bot.api.deleteMyCommands({ scope: { type: "all_private_chats" } });
   await bot.api.deleteMyCommands({ scope: { type: "all_group_chats" } });
   await bot.api.deleteMyCommands({ scope: { type: "all_chat_administrators" } });
-  await bot.api.setMyCommands([
-    { command: "menu", description: "Открыть меню" },
-    { command: "vscode", description: "Продолжить диалог в VS Code / терминале" },
-  ]);
+  await bot.api.setMyCommands([...BOT_COMMANDS]);
 }

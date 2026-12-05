@@ -11,7 +11,7 @@ import {
 
 describe("security helpers", () => {
   it("accepts paths inside the approved directory", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-"));
+    const root = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-"));
 
     try {
       expect(isWithinDirectory(path.join(root, "repo"), root)).toBe(true);
@@ -22,7 +22,7 @@ describe("security helpers", () => {
   });
 
   it("rejects paths outside the approved directory", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-"));
+    const root = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-"));
     const outside = path.dirname(root);
 
     try {
@@ -36,8 +36,8 @@ describe("security helpers", () => {
   });
 
   it("accepts paths inside any approved directory", () => {
-    const firstRoot = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-a-"));
-    const secondRoot = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-b-"));
+    const firstRoot = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-a-"));
+    const secondRoot = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-b-"));
 
     try {
       const candidate = path.join(secondRoot, "repo");
@@ -50,8 +50,8 @@ describe("security helpers", () => {
   });
 
   it("rejects a symlink that escapes the approved directory", () => {
-    const root = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-root-"));
-    const outside = mkdtempSync(path.join(tmpdir(), "cody-tgbot-security-outside-"));
+    const root = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-root-"));
+    const outside = mkdtempSync(path.join(tmpdir(), "claudy-tgbot-security-outside-"));
 
     try {
       mkdirSync(path.join(outside, "project"));
