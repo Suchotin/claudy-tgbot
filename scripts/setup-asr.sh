@@ -4,9 +4,15 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Same settings as the bot: environment first, then .env.
+env_value() {
+  [ -f .env ] && sed -n "s/^$1=//p" .env | tail -1 | tr -d '"' || true
+}
 python="${PYTHON:-python3}"
-model="${CLAUDY_ASR_MODEL:-gigaam-v4-e2e-rnnt}"
-quantization="${CLAUDY_ASR_QUANTIZATION:-int8}"
+model="${CLAUDY_ASR_MODEL:-$(env_value CLAUDY_ASR_MODEL)}"
+model="${model:-gigaam-v4-e2e-rnnt}"
+quantization="${CLAUDY_ASR_QUANTIZATION:-$(env_value CLAUDY_ASR_QUANTIZATION)}"
+quantization="${quantization:-int8}"
 
 if [ ! -x .venv-asr/bin/python ]; then
   "$python" -m venv .venv-asr
